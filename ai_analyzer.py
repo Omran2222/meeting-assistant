@@ -62,14 +62,16 @@ class AIAnalyzer:
                         "  \"lang\": \"ar\"\n"
                         "}\n"
                         "Rules:\n"
-                        "- intent=noise if transcript is only greetings, filler, or chitchat with zero technical content.\n"
+                        "- intent=noise ONLY if transcript is purely greetings, filler, or chitchat with zero technical content.\n"
+                        "- intent=behavioral for soft-skill questions (e.g., teamwork, conflict resolution).\n"
                         "- core must be the SINGLE LAST question, not a summary of everything.\n"
+                        "- Keep the full technical detail in 'core' — do NOT oversimplify.\n"
                         "- Transliterate ALL English technical terms into Arabic phonetics in 'core'.\n"
                         "  Examples: API=إيه بي آي, thread=ثريد, deployment=ديبلويمنت, backend=باك إند, framework=فريمورك."
                     )},
                     {"role": "user", "content": text},
                 ],
-                max_tokens=150,
+                max_tokens=200,
                 temperature=0.0,
             )
             raw_clf = clf.choices[0].message.content.strip()
@@ -109,7 +111,7 @@ class AIAnalyzer:
             resp = client.chat.completions.create(
                 model=model,
                 messages=messages,
-                max_tokens=280,
+                max_tokens=600,
                 temperature=0.15,
                 stream=False,
             )

@@ -1,12 +1,13 @@
 #!/bin/bash
 # Meeting Assistant Launcher
 DIR="$(cd "$(dirname "$0")" && pwd)"
-source "$DIR/venv/bin/activate"
-cd "$DIR"
 
-# Ensure single instance: Kill existing meeting-assistant before launching new one
-pkill -f "python3 main.py" 2>/dev/null
-sleep 0.2
+# Activate venv if available (dev mode)
+if [ -f "$DIR/venv/bin/activate" ]; then
+    source "$DIR/venv/bin/activate"
+fi
+
+cd "$DIR"
 
 # Ensure PipeWire is running
 if ! pgrep -x pipewire > /dev/null 2>&1; then

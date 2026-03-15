@@ -50,6 +50,7 @@ modules:
       - install -Dm644 transcriber.py ${FLATPAK_DEST}/share/meeting-ai/transcriber.py
       - install -Dm644 audio_capture.py ${FLATPAK_DEST}/share/meeting-ai/audio_capture.py
       - install -Dm644 config.py ${FLATPAK_DEST}/share/meeting-ai/config.py
+      - install -Dm644 i18n.py ${FLATPAK_DEST}/share/meeting-ai/i18n.py
       - install -Dm644 flatpak/io.github.amarty2030.MeetingAI.desktop ${FLATPAK_DEST}/share/applications/io.github.amarty2030.MeetingAI.desktop
       - install -Dm644 flatpak/io.github.amarty2030.MeetingAI.metainfo.xml ${FLATPAK_DEST}/share/metainfo/io.github.amarty2030.MeetingAI.metainfo.xml
       - install -Dm644 assets/icon.svg ${FLATPAK_DEST}/share/icons/hicolor/scalable/apps/io.github.amarty2030.MeetingAI.svg

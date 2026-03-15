@@ -12,7 +12,7 @@ import ctypes
 import ctypes.util
 
 from PyQt5.QtWidgets import QApplication
-from PyQt5.QtCore import QTimer
+from PyQt5.QtCore import QTimer, Qt
 
 from config import load_config, save_config, CONFIG_PATH
 from audio_capture import AudioCapture
@@ -37,7 +37,7 @@ _ch.setFormatter(logging.Formatter("[MAIN] %(message)s"))
 logger.addHandler(_ch)
 
 
-def _set_process_name(name="notes-widget"):
+def _set_process_name(name="meeting-assistant"):
     """Set the process name visible in ps/top/htop."""
     try:
         libc = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)
@@ -210,7 +210,7 @@ class MeetingAssistant:
 
         # First-run: show terms of use overlay
         if self.config.get("first_run", True):
-            dlg = FirstRunDialog()
+            dlg = FirstRunDialog(config=self.config)
             if dlg.exec_() != dlg.Accepted:
                 return 0
             self.config["first_run"] = False

@@ -38,14 +38,14 @@ def _btn(text, color="#2d6ed2", hover="#3782eb", min_w=120, parent=None):
     return b
 
 
-def _section(title):
+def _section(title: str, lang: str = "en") -> QLabel:
     lbl = QLabel(title)
     lbl.setStyleSheet(
         "color:#8ab4f8;font-size:12px;font-weight:bold;"
         "border-bottom:1px solid #3a3a4a;padding-bottom:4px;margin-top:8px;"
     )
-    lbl.setLayoutDirection(Qt.RightToLeft if is_rtl(self.config.get("app_language", "en")) else Qt.LeftToRight)
-    lbl.setAlignment(Qt.AlignRight if is_rtl(self.config.get("app_language", "en")) else Qt.AlignLeft)
+    lbl.setLayoutDirection(Qt.RightToLeft if is_rtl(lang) else Qt.LeftToRight)
+    lbl.setAlignment(Qt.AlignRight if is_rtl(lang) else Qt.AlignLeft)
     return lbl
 
 
@@ -489,7 +489,8 @@ class SettingsDialog(QDialog):
         layout.addSpacing(8)
 
         # PayPal
-        layout.addWidget(_section("PayPal"))
+        lang = self.config.get("app_language", "en")
+        layout.addWidget(_section("PayPal", lang))
         paypal_row = QHBoxLayout()
         self.paypal_edit = QLineEdit(self.config.get("donation_paypal", ""))
         self.paypal_edit.setPlaceholderText("https://paypal.me/YOUR_PAYPAL")
@@ -505,7 +506,7 @@ class SettingsDialog(QDialog):
         layout.addLayout(paypal_row)
 
         # Ko-fi
-        layout.addWidget(_section("Ko-fi"))
+        layout.addWidget(_section("Ko-fi", lang))
         kofi_row = QHBoxLayout()
         self.kofi_edit = QLineEdit(self.config.get("donation_kofi", ""))
         self.kofi_edit.setPlaceholderText("https://ko-fi.com/YOUR_KOFI")
@@ -521,7 +522,7 @@ class SettingsDialog(QDialog):
         layout.addLayout(kofi_row)
 
         # IBAN / Bank transfer
-        layout.addWidget(_section(get_text("Bank / IBAN", self.config.get("app_language", "en"))))
+        layout.addWidget(_section(get_text("Bank / IBAN", lang), lang))
         iban_row = QHBoxLayout()
         self.iban_edit = QLineEdit(self.config.get("donation_iban", ""))
         self.iban_edit.setPlaceholderText("SA00 0000 0000 0000 0000 0000")
@@ -608,8 +609,9 @@ class SettingsDialog(QDialog):
 class FirstRunDialog(QDialog):
     """Shown once on first launch — requires user to accept terms."""
 
-    def __init__(self, parent=None):
+    def __init__(self, config: dict = None, parent=None):
         super().__init__(parent)
+        self.config = config or {"app_language": "en"}
         self.setWindowTitle(get_text("Welcome — Meeting AI", self.config.get("app_language", "en")))
         self.setWindowFlags(self.windowFlags() & ~Qt.WindowContextHelpButtonHint)
         self.setMinimumWidth(500)

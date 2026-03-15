@@ -1,12 +1,15 @@
 [Desktop Entry]
-Name=Meeting Assistant
+Name=Meeting AI
+Name[ar]=مساعد الاجتماعات الذكي
 GenericName=AI Meeting Helper
+GenericName[ar]=مساعد الاجتماعات
 Comment=Real-time AI-powered meeting assistant — transcribe and analyze audio in real-time
-Exec=/home/amarty2030/meeting-assistant/run.sh
+Comment[ar]=مساعد اجتماعات ذكي يعمل في الوقت الفعلي
+Exec=meeting-assistant
 Icon=meeting-assistant
 Type=Application
 Terminal=false
 Categories=AudioVideo;Audio;Utility;
-StartupNotify=true
-StartupWMClass=notes-widget
-Keywords=meeting;assistant;AI;transcribe;audio;whisper;
+StartupNotify=false
+StartupWMClass=meeting_assistant
+Keywords=meeting;assistant;AI;transcribe;audio;whisper;interview;مقابلة;مساعد;

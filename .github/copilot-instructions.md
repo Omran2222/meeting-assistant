@@ -1,20 +1,153 @@
-# GitHub Copilot Instructions for Meeting AI
+# GitHub Copilot Instructions — Meeting AI
 
-## Project Context
-Meeting AI is a smart meeting assistant written in Python using PyQt5, OpenAI Whisper, and local Ollama models. It provides real-time desktop overlay transcriptions and AI processing. The application bypasses typical Window Managers (e.g., KWin, Mutter) to serve as a floating, transparent widget and supports RTL/LTR layouts dynamically.
+## 1. Project Overview
 
-## Code Style and Structure
-- **Clean Code & OOP (Object-Oriented Programming):** Adhere to strict Object-Oriented principles. Keep classes modular, single-responsibility, and loosely coupled.
-- **Language:** Write code comments, variables, and structural logic in English. User-facing strings must NOT be hardcoded in views.
-- **State Management:** Pass the `config` dictionary rather than relying on global mutable states. This ensures that state updates naturally emit signals to trigger safe UI refreshes.
-- **Typing:** Use Python type hints wherever possible (e.g., `def _apply_runtime_config(self, new_config: dict) -> None:`).
+Meeting AI is a **real-time desktop overlay assistant** for technical interviews. It captures desktop/microphone audio, transcribes speech via OpenAI Whisper (cloud API or local `faster-whisper`), classifies intent, and generates concise AI-powered answers displayed in a transparent PyQt5 overlay.
 
-## UI & PyQt5 Guidelines
-- **Internationalization (i18n):** Never hardcode texts in UI elements. Always process strings through the `get_text("String", lang)` function imported from `i18n.py`.
-- **RTL/LTR Support:** Respect layout direction globally. Use `QApplication.instance().setLayoutDirection(Qt.RightToLeft)` when the selected language is Arabic.
-- **Main Thread / Blocking Operations:** Long-running operations like Speech-to-Text (STT), model loading, or API requests MUST run in non-blocking background threads (e.g., utilizing `QThread` and Signals). 
-- **Window Management & Freezes:** Modal dialogs built on top of `Qt.X11BypassWindowManagerHint` cause X11 deadlocks on Linux. Always gracefully pause specific overlay window flags (`self.hide()`, restore flags, then `show()`) before opening modals like `SettingsDialog`.
+- **Language:** Python 3.11+
+- **UI Framework:** PyQt5 (frameless overlay with `X11BypassWindowManagerHint`)
+- **AI Backends:** OpenAI API (`gpt-4.1`) or local Ollama (`llama3`)
+- **STT Backends:** OpenAI Whisper API (cloud) or `faster-whisper` (local)
+- **Audio:** PipeWire/PulseAudio via `sounddevice` + `pactl`
+- **Packaging:** Flatpak for Flathub / Bazzite Bazaar
+- **Config:** `~/.config/meeting-assistant/config.json`
+- **Logs:** `~/.local/share/meeting-assistant/logs/`
 
-## Performance, Memory & Cache Management
-- **Hot-swapping config:** In `_apply_runtime_config`, avoid destroying and recreating heavy AI pipelines or thread workers if only cosmetic settings (like `overlay_opacity` or `app_language`) changed.
-- **Memory Purging:** Clear memory gracefully (e.g., context clearing or explicit deletions) without causing segmentation faults during runtime cache flushes.
+## 2. Architecture & Module Map
+
+```
+main.py              → App entry point, orchestrates all components
+├── config.py        → Load/save JSON config, env defaults, system prompt
+├── audio_capture.py → PipeWire/PulseAudio smart audio source detection & capture
+├── transcriber.py   → Speech-to-text (OpenAI Whisper API or local faster-whisper)
+├── ai_analyzer.py   → Two-stage AI pipeline: classify intent → generate answer
+├── overlay_ui.py    → Frameless transparent overlay (PyQt5), response cards, shortcuts
+├── settings_dialog.py → Tabbed settings dialog + FirstRunDialog (terms of use)
+├── i18n.py          → Internationalization (Arabic/English) via get_text()
+└── flatpak/         → Flatpak manifest, desktop entry, AppStream metadata
+```
+
+### Data Flow (Pipeline)
+```
+Microphone/Desktop Audio
+  → AudioCapture (sounddevice callback → audio_queue)
+    → Transcriber (audio_queue → transcript_queue)
+      → AIAnalyzer (transcript_queue → response_queue)
+        → OverlayWindow (response cards via Qt signals)
+```
+
+Each stage runs in its own **daemon thread**. Communication is via `queue.Queue` instances. The UI thread receives updates via **PyQt5 signals** only — never call UI methods from worker threads.
+
+## 3. Code Style & Conventions
+
+### OOP & Clean Code
+- **Single Responsibility:** Each class owns one concern (audio, transcription, AI, UI).
+- **Loose Coupling:** Components communicate via queues and signals, not direct method calls.
+- **Config-driven:** Pass the `config: dict` to components instead of global state.
+
+### Naming & Language
+- Code comments, variable names, docstrings → **English**
+- User-facing strings → **Never hardcoded**. Use `get_text("Key", lang)` from `i18n.py`.
+- Classes: `PascalCase` — Functions/methods: `snake_case` — Constants: `UPPER_SNAKE_CASE`
+- Private methods: prefix with `_` (e.g., `_start_pipeline`)
+
+### Type Hints
+Use Python type hints on all function signatures:
+```python
+def _apply_runtime_config(self, new_config: dict) -> None:
+```
+
+## 4. UI & PyQt5 Rules
+
+### Window Flags (Critical)
+The overlay uses `Qt.X11BypassWindowManagerHint` for stealth. This flag **causes X11 deadlocks** when opening modal dialogs. Always follow this pattern:
+```python
+def _open_settings(self):
+    self.hide()
+    flags = self.windowFlags()
+    self.setWindowFlags(flags & ~Qt.X11BypassWindowManagerHint)
+    dlg = SettingsDialog(self.config, parent=None)
+    dlg.exec_()
+    self.setWindowFlags(flags)
+    self.show()
+```
+
+### Internationalization (i18n)
+- Import: `from i18n import get_text, is_rtl`
+- Usage: `label.setText(get_text("Settings", lang))`
+- RTL: `app.setLayoutDirection(Qt.RightToLeft if lang == "ar" else Qt.LeftToRight)`
+- Per-line direction in response cards uses `_format_response_html()` for mixed Arabic/English text.
+
+### Threading & Main Thread
+- **NEVER** run network calls, model loading, or file I/O on the main (UI) thread.
+- Use `threading.Thread(daemon=True)` for pipeline workers.
+- Emit Qt signals from worker threads to update UI safely.
+- `model_loading` signal disables the listen button during load.
+
+## 5. AI Pipeline Details
+
+### Two-Stage OpenAI Pipeline (`ai_analyzer.py`)
+1. **Stage 1 — Intent Classification:** Extracts the core question from noisy transcript, classifies intent (question/code/behavioral/noise). Returns JSON.
+2. **Stage 2 — Answer Generation:** Sends clean core question + conversation context to the model with the system prompt. Returns structured Arabic answer.
+
+### Deduplication
+- Input dedup: word overlap ≥80%, substring containment, exact match
+- Output dedup: skip if AI response matches previous response
+- Noise filter: skip greetings, filler words, and chunks < 8 characters
+
+### Context Window
+- Last 5 exchanges stored in `self._context`
+- Cleared on explicit user action (`clear_context()`) or settings change
+
+## 6. Audio Capture (`audio_capture.py`)
+
+### Source Selection Priority
+1. PipeWire monitor source (captures ALL desktop audio including meeting apps)
+2. Hardware microphone
+3. Any available `sounddevice` input
+4. System default device
+
+### Resampling
+Devices may run at 48kHz; Whisper needs 16kHz. Linear interpolation resampling is applied in the callback via `_resample()`.
+
+## 7. Configuration (`config.py`)
+
+- Defaults from environment variables (`.env`) merged with `DEFAULT_CONFIG`
+- Saved to `~/.config/meeting-assistant/config.json`
+- `load_config()` merges saved config with defaults (new keys auto-added)
+- `save_config()` writes JSON with `ensure_ascii=False` for Arabic support
+
+## 8. Performance Guidelines
+
+### Hot-Swapping Config
+In `_apply_runtime_config()`, only recreate heavy AI/audio pipelines when backend settings change. UI-only changes (`overlay_opacity`, `font_size`, `theme`, `app_language`) skip pipeline restart.
+
+### Memory
+- Clear AI context explicitly — don't let it grow unbounded
+- Cap response cards at 50 in the overlay
+- Use `deleteLater()` for Qt widget cleanup
+
+## 9. Flatpak Packaging
+
+- App ID: `io.github.amarty2030.MeetingAI`
+- Runtime: `org.freedesktop.Platform//23.08` + Python 3.11 SDK extension
+- All Python deps installed from pre-downloaded wheels (offline build)
+- Permissions: Wayland + X11 fallback, PulseAudio, network, config/data dirs
+- Desktop entry and AppStream metadata in `flatpak/`
+
+## 10. File Inventory
+
+| File | Purpose |
+|------|---------|
+| `main.py` | Entry point, `MeetingAssistant` class, pipeline orchestration |
+| `config.py` | Config load/save, defaults, system prompt |
+| `audio_capture.py` | `AudioCapture` — PipeWire source detection + sounddevice streaming |
+| `transcriber.py` | `Transcriber` — Whisper API or local faster-whisper |
+| `ai_analyzer.py` | `AIAnalyzer` — Two-stage classify→answer pipeline |
+| `overlay_ui.py` | `OverlayWindow` — Frameless overlay, `ResponseCard`, shortcuts |
+| `settings_dialog.py` | `SettingsDialog` + `FirstRunDialog` — Tabbed config UI |
+| `i18n.py` | `get_text()`, `is_rtl()` — Translation dictionaries |
+| `run.sh` | Bash launcher (activates venv, ensures PipeWire) |
+| `requirements.txt` | Python dependencies |
+| `flatpak/` | Flatpak manifest, desktop entry, AppStream metainfo |
+| `assets/icon.svg` | Application icon (SVG) |
