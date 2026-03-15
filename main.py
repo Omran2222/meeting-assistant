@@ -281,7 +281,7 @@ def main():
     if args.language:
         assistant.config["language"] = args.language
     if args.opacity:
-        assistant.config["overlay_opacity"] = max(0.3, min(1.0, args.opacity))
+        assistant.config["overlay_opacity"] = max(0.7, min(1.0, args.opacity))
     return assistant.run()
 
 

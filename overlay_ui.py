@@ -192,7 +192,7 @@ class OverlayWindow(QWidget):
         self.setWindowFlags(flags)
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)  # don't steal focus
-        self.setWindowOpacity(max(0.30, self.config.get("overlay_opacity", 0.65)))
+        self.setWindowOpacity(max(0.70, self.config.get("overlay_opacity", 0.85)))
 
         # Set a proper window title and class
         self.setWindowTitle("Meeting AI")
@@ -346,12 +346,12 @@ class OverlayWindow(QWidget):
 
         self.opacity_slider = QSlider(Qt.Horizontal)
         self.opacity_slider.setObjectName("opacitySlider")
-        self.opacity_slider.setRange(30, 100)  # min 30% — never invisible
-        init_op = max(30, int(self.config.get("overlay_opacity", 0.65) * 100))
+        self.opacity_slider.setRange(70, 100)  # min 70% — always readable
+        init_op = max(70, int(self.config.get("overlay_opacity", 0.85) * 100))
         self.opacity_slider.setValue(init_op)
         self.opacity_slider.setFixedWidth(_s(120, sc))
         self.opacity_slider.setFixedHeight(_s(22, sc))
-        self.opacity_slider.setToolTip("الشفافية (30-100%)")
+        self.opacity_slider.setToolTip("الشفافية (70-100%)")
         self.opacity_slider.valueChanged.connect(self._on_opacity_changed)
         bl.addWidget(self.opacity_slider)
 
@@ -721,15 +721,15 @@ class OverlayWindow(QWidget):
     def _ghost_toggle(self):
         """Toggle between near-invisible (ghost) and normal opacity."""
         current = self.windowOpacity()
-        if current > 0.30:
+        if current > 0.70:
             # ghost mode: very dim but slider stays at 30% minimum
-            self.setWindowOpacity(0.12)
+            self.setWindowOpacity(0.50)
             self.opacity_slider.blockSignals(True)
-            self.opacity_slider.setValue(30)
-            self.opacity_label.setText("12%")
+            self.opacity_slider.setValue(70)
+            self.opacity_label.setText("50%")
             self.opacity_slider.blockSignals(False)
         else:
-            val = max(30, int(self.config.get("overlay_opacity", 0.65) * 100))
+            val = max(70, int(self.config.get("overlay_opacity", 0.85) * 100))
             self.setWindowOpacity(val / 100.0)
             self.opacity_slider.setValue(val)
 
@@ -832,7 +832,7 @@ class OverlayWindow(QWidget):
             new_cfg = dlg.get_config()
             self.config.update(new_cfg)
             # Apply live settings immediately
-            new_op = max(30, int(new_cfg.get("overlay_opacity", 0.65) * 100))
+            new_op = max(70, int(new_cfg.get("overlay_opacity", 0.85) * 100))
             self.opacity_slider.setValue(new_op)
             self.settings_changed.emit(dict(new_cfg))
             
