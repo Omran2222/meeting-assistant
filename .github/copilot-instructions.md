@@ -6,7 +6,7 @@ Meeting AI is a **real-time desktop overlay assistant** for technical interviews
 
 - **Language:** Python 3.11+
 - **UI Framework:** PyQt5 (frameless overlay with `X11BypassWindowManagerHint`)
-- **AI Backends:** OpenAI API (`gpt-4o`) or local Ollama (`llama3`)
+- **AI Backends:** OpenAI API (`gpt-4o`), Google Gemini (`gemini-2.0-flash`), or local Ollama (`llama3`)
 - **STT Backends:** OpenAI Whisper API (cloud) or `faster-whisper` (local)
 - **Audio:** PipeWire/PulseAudio via `sounddevice` + `pactl`
 - **Packaging:** Flatpak for Flathub / Bazzite Bazaar
@@ -76,6 +76,13 @@ def _open_settings(self):
 ```
 
 ### Internationalization (i18n)
+
+### Dual-Tab Overlay Layout
+The overlay uses a `QTabWidget` (`#mainTabs`) with two tabs:
+- **💡 الإجابات (Answers):** Shows AI-generated response cards (`ResponseCard`). Each card has a transcript, AI response, and copy button.
+- **🎤 الأسئلة (Questions):** Shows filtered interviewer questions (`QuestionCard`). Each card has an intent badge (❓/💻/🤝) and the extracted core question.
+
+The `new_question` signal carries `(core_question, intent)` from Stage-1 classification. Both tabs have independent scroll areas and card lists (`_cards` / `_question_cards`).
 - Import: `from i18n import get_text, is_rtl`
 - Usage: `label.setText(get_text("Settings", lang))`
 - RTL: `app.setLayoutDirection(Qt.RightToLeft if lang == "ar" else Qt.LeftToRight)`
@@ -89,9 +96,12 @@ def _open_settings(self):
 
 ## 5. AI Pipeline Details
 
-### Two-Stage OpenAI Pipeline (`ai_analyzer.py`)
-1. **Stage 1 — Intent Classification:** Extracts the core question from noisy transcript, classifies intent (question/code/behavioral/noise). Returns JSON.
-2. **Stage 2 — Answer Generation:** Sends clean core question + conversation context to the model with the system prompt. Returns structured Arabic answer.
+### Two-Stage AI Pipeline (`ai_analyzer.py`)
+1. **Stage 1 — Intent Classification** (`_classify_intent`): Extracts the core question from noisy transcript, classifies intent (question/code/behavioral/noise). Returns JSON. Works with OpenAI or Gemini.
+2. **Stage 2 — Answer Generation** (`_call_openai` / `_call_gemini` / `_call_ollama`): Sends clean core question + conversation context to the model with the system prompt. Returns structured Arabic answer.
+
+### Gemini Backend
+Uses the REST API directly via `requests` (no SDK dependency). The `_gemini_chat()` helper sends single-turn chats to `generativelanguage.googleapis.com/v1beta`. Config keys: `gemini_api_key`, `gemini_model`.
 
 ### Deduplication
 - Input dedup: word overlap ≥80%, substring containment, exact match

@@ -27,7 +27,14 @@ if not logger.handlers:
 
 
 class AIAnalyzer:
+    """
+    Main application controller.
+    Two-stage AI pipeline: classify intent → generate answer.
+    Supports OpenAI, Gemini, and Ollama backends.
+    """
+
     def __init__(self, config):
+        """Initialize AIAnalyzer with config and dedup state."""
         self.config = config
         self.backend = config.get("ai_backend", "openai")
         self.response_queue = queue.Queue()
@@ -39,66 +46,69 @@ class AIAnalyzer:
         self._last_input_texts = []      # dedup: track recent inputs
         logger.info(f"AIAnalyzer init: backend={self.backend}, model={config.get('openai_model', 'N/A')}")
 
-    def _call_openai(self, text):
-        """Two-stage pipeline: silent classification → focused answer."""
-        import openai
+    def _classify_intent(self, text: str) -> dict:
+        """
+        Stage 1: Classify intent and extract the core question from raw transcript.
+        Uses OpenAI or Gemini for classification. Returns dict with intent/core/lang.
+        """
+        classifier_prompt = (
+            "You are a silent intent classifier for a live Arabic/English software engineering interview.\n"
+            "The speaker may use ANY Arabic dialect: Egyptian (مصري), Saudi/Gulf (خليجي), Levantine (شامي), "
+            "Moroccan (مغربي), or Modern Standard Arabic. Understand all dialects equally.\n"
+            "The transcript may contain multiple sentences of conversation. "
+            "Your job: identify ONLY the LAST technical question or request — ignore everything before it.\n"
+            "Respond with ONLY a JSON object, no extra text.\n"
+            "JSON schema: {\n"
+            "  \"intent\": \"question\" | \"code_discussion\" | \"behavioral\" | \"noise\",\n"
+            "  \"core\": \"<the last core question in one clear Arabic sentence>\",\n"
+            "  \"lang\": \"ar\"\n"
+            "}\n"
+            "Rules:\n"
+            "- intent=noise ONLY if transcript is purely greetings, filler, or chitchat with zero technical content.\n"
+            "- intent=behavioral for soft-skill questions (e.g., teamwork, conflict resolution).\n"
+            "- core must be the SINGLE LAST question, not a summary of everything.\n"
+            "- Keep the full technical detail in 'core' — do NOT oversimplify.\n"
+            "- Convert dialectal Arabic to clear Modern Standard Arabic in 'core' for clarity.\n"
+            "- Transliterate ALL English technical terms into Arabic phonetics in 'core'.\n"
+            "  Examples: API=إيه بي آي, thread=ثريد, deployment=ديبلويمنت, backend=باك إند, framework=فريمورك."
+        )
 
-        client = openai.OpenAI(api_key=self.config.get("openai_api_key", ""))
-        model = self.config.get("openai_model", "gpt-4o")
-
-        # ── Stage 1 (background, silent): Classify intent & extract core question ──
         try:
-            clf = client.chat.completions.create(
-                model=model,
-                messages=[
-                    {"role": "system", "content": (
-                        "You are a silent intent classifier for a live Arabic/English software engineering interview.\n"
-                        "The speaker may use ANY Arabic dialect: Egyptian (مصري), Saudi/Gulf (خليجي), Levantine (شامي), "
-                        "Moroccan (مغربي), or Modern Standard Arabic. Understand all dialects equally.\n"
-                        "The transcript may contain multiple sentences of conversation. "
-                        "Your job: identify ONLY the LAST technical question or request — ignore everything before it.\n"
-                        "Respond with ONLY a JSON object, no extra text.\n"
-                        "JSON schema: {\n"
-                        "  \"intent\": \"question\" | \"code_discussion\" | \"behavioral\" | \"noise\",\n"
-                        "  \"core\": \"<the last core question in one clear Arabic sentence>\",\n"
-                        "  \"lang\": \"ar\"\n"
-                        "}\n"
-                        "Rules:\n"
-                        "- intent=noise ONLY if transcript is purely greetings, filler, or chitchat with zero technical content.\n"
-                        "- intent=behavioral for soft-skill questions (e.g., teamwork, conflict resolution).\n"
-                        "- core must be the SINGLE LAST question, not a summary of everything.\n"
-                        "- Keep the full technical detail in 'core' — do NOT oversimplify.\n"
-                        "- Convert dialectal Arabic to clear Modern Standard Arabic in 'core' for clarity.\n"
-                        "- Transliterate ALL English technical terms into Arabic phonetics in 'core'.\n"
-                        "  Examples: API=إيه بي آي, thread=ثريد, deployment=ديبلويمنت, backend=باك إند, framework=فريمورك."
-                    )},
-                    {"role": "user", "content": text},
-                ],
-                max_tokens=200,
-                temperature=0.0,
-            )
-            raw_clf = clf.choices[0].message.content.strip()
+            if self.backend == "gemini":
+                raw_clf = self._gemini_chat(classifier_prompt, text, max_tokens=200, temperature=0.0)
+            else:
+                # Use OpenAI for classification (works for openai and ollama backends)
+                import openai
+                client = openai.OpenAI(api_key=self.config.get("openai_api_key", ""))
+                model = self.config.get("openai_model", "gpt-4o")
+                clf = client.chat.completions.create(
+                    model=model,
+                    messages=[
+                        {"role": "system", "content": classifier_prompt},
+                        {"role": "user", "content": text},
+                    ],
+                    max_tokens=200,
+                    temperature=0.0,
+                )
+                raw_clf = clf.choices[0].message.content.strip()
+
             # Strip markdown code fences if present
             if raw_clf.startswith("```"):
                 raw_clf = raw_clf.split("```")[1]
                 if raw_clf.startswith("json"):
                     raw_clf = raw_clf[4:]
-            classified = json.loads(raw_clf)
+            return json.loads(raw_clf)
         except Exception as e:
             logger.warning(f"Stage-1 classification failed ({e}), falling back to direct answer")
-            classified = {"intent": "question", "core": text, "lang": "ar"}
+            return {"intent": "question", "core": text, "lang": "ar"}
 
-        intent = classified.get("intent", "question")
-        core = classified.get("core", text)
-        lang = classified.get("lang", "ar")
+    def _call_openai(self, text: str, core: str) -> str:
+        """Stage 2 (OpenAI): Generate a focused answer for the cleaned core question."""
+        import openai
 
-        if intent == "noise":
-            logger.debug(f"Stage-1 classified as noise: '{text[:40]}'")
-            return None
+        client = openai.OpenAI(api_key=self.config.get("openai_api_key", ""))
+        model = self.config.get("openai_model", "gpt-4o")
 
-        logger.debug(f"Stage-1: intent={intent}, lang={lang}, core='{core[:60]}'")
-
-        # ── Stage 2: Generate focused excellent answer ──
         messages = [
             {"role": "system", "content": self.config.get("system_prompt", "")},
         ]
@@ -107,7 +117,6 @@ class AIAnalyzer:
             if ctx.get("response"):
                 messages.append({"role": "assistant", "content": ctx["response"]})
 
-        # Send the CLEAN core question (not the raw noisy transcript)
         messages.append({"role": "user", "content": core})
 
         try:
@@ -122,6 +131,52 @@ class AIAnalyzer:
         except Exception as e:
             logger.error(f"OpenAI API error (stage 2): {e}")
             return f"⚠ AI Error: {str(e)[:100]}"
+
+    def _gemini_chat(self, system: str, user: str, max_tokens: int = 600, temperature: float = 0.15) -> str:
+        """Send a single-turn chat to Google Gemini API and return the text response."""
+        import requests
+
+        api_key = self.config.get("gemini_api_key", "")
+        model = self.config.get("gemini_model", "gemini-2.0-flash")
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+
+        payload = {
+            "contents": [{"parts": [{"text": user}]}],
+            "systemInstruction": {"parts": [{"text": system}]},
+            "generationConfig": {
+                "maxOutputTokens": max_tokens,
+                "temperature": temperature,
+            },
+        }
+
+        resp = requests.post(url, json=payload, timeout=30)
+        resp.raise_for_status()
+        data = resp.json()
+        candidates = data.get("candidates", [])
+        if candidates:
+            parts = candidates[0].get("content", {}).get("parts", [])
+            if parts:
+                return parts[0].get("text", "").strip()
+        return ""
+
+    def _call_gemini(self, text: str, core: str) -> str:
+        """Stage 2 (Gemini): Generate a focused answer for the cleaned core question."""
+        # Build context-aware prompt
+        context_lines = []
+        for ctx in self._context[-5:]:
+            context_lines.append(f"Q: {ctx['input']}")
+            if ctx.get("response"):
+                context_lines.append(f"A: {ctx['response']}")
+        context_str = "\n".join(context_lines)
+
+        system = self.config.get("system_prompt", "")
+        user_msg = f"{context_str}\n\nQ: {core}" if context_str else core
+
+        try:
+            return self._gemini_chat(system, user_msg, max_tokens=600, temperature=0.15)
+        except Exception as e:
+            logger.error(f"Gemini API error: {e}")
+            return f"⚠ Gemini Error: {str(e)[:100]}"
 
     def _call_ollama(self, text):
         """Call Ollama local API for response generation."""
@@ -185,7 +240,10 @@ class AIAnalyzer:
         return False
 
     def analyze(self, text):
-        """Analyze transcribed text and generate a response."""
+        """
+        Analyze transcribed text: classify intent, extract core question, generate response.
+        Returns dict with input, response, core_question, intent, and timestamp.
+        """
         if not text or len(text.strip()) < 8:
             logger.debug(f"Skipping short text: '{text}'")
             return None
@@ -207,8 +265,22 @@ class AIAnalyzer:
 
         logger.info(f"Analyzing: '{text[:60]}...'" if len(text) > 60 else f"Analyzing: '{text}'")
 
+        # ── Stage 1: Classify intent & extract core question ──
+        classified = self._classify_intent(text)
+        intent = classified.get("intent", "question")
+        core = classified.get("core", text)
+
+        if intent == "noise":
+            logger.debug(f"Stage-1 classified as noise: '{text[:40]}'")
+            return None
+
+        logger.debug(f"Stage-1: intent={intent}, core='{core[:60]}'")
+
+        # ── Stage 2: Generate answer using configured backend ──
         if self.backend == "openai":
-            response = self._call_openai(text)
+            response = self._call_openai(text, core)
+        elif self.backend == "gemini":
+            response = self._call_gemini(text, core)
         elif self.backend == "ollama":
             response = self._call_ollama(text)
         else:
@@ -242,6 +314,8 @@ class AIAnalyzer:
         return {
             "input": text,
             "response": response,
+            "core_question": core,
+            "intent": intent,
             "timestamp": time.time(),
         }
 

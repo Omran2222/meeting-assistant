@@ -184,6 +184,10 @@ class MeetingAssistant:
                 if response:
                     self.window.new_transcript.emit(response["input"])
                     self.window.new_response.emit(response["input"], response["response"])
+                    # Emit the filtered core question + intent for the Questions tab
+                    core_q = response.get("core_question", response["input"])
+                    intent = response.get("intent", "question")
+                    self.window.new_question.emit(core_q, intent)
             except Exception:
                 time.sleep(0.5)
 

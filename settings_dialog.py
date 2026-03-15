@@ -282,6 +282,30 @@ class SettingsDialog(QDialog):
         gl2.addRow("URL:", self.ollama_url_edit)
         layout.addWidget(g2)
 
+        # Gemini
+        g3 = QGroupBox("Google Gemini")
+        g3.setLayoutDirection(Qt.RightToLeft if is_rtl(self.config.get("app_language", "en")) else Qt.LeftToRight)
+        gl3 = QFormLayout(g3)
+        gl3.setSpacing(10)
+
+        self.gemini_key_edit = QLineEdit(self.config.get("gemini_api_key", ""))
+        self.gemini_key_edit.setEchoMode(QLineEdit.Password)
+        self.gemini_key_edit.setPlaceholderText("AIza...")
+        self.gemini_key_edit.setMinimumWidth(320)
+
+        gemini_show_cb = QCheckBox(get_text("Show", self.config.get("app_language", "en")))
+        gemini_show_cb.stateChanged.connect(
+            lambda s: self.gemini_key_edit.setEchoMode(
+                QLineEdit.Normal if s else QLineEdit.Password
+            )
+        )
+
+        gemini_key_row = QHBoxLayout()
+        gemini_key_row.addWidget(self.gemini_key_edit, 1)
+        gemini_key_row.addWidget(gemini_show_cb)
+        gl3.addRow("API Key:", gemini_key_row)
+        layout.addWidget(g3)
+
         layout.addStretch()
 
         info = QLabel(get_text("ℹ️  API keys are saved locally.", self.config.get("app_language", "en")))
@@ -339,12 +363,16 @@ class SettingsDialog(QDialog):
         fl.setSpacing(10)
 
         self.backend_combo = QComboBox()
-        self.backend_combo.addItems(["openai", "ollama"])
+        self.backend_combo.addItems(["openai", "gemini", "ollama"])
         self.backend_combo.setCurrentText(self.config.get("ai_backend", "openai"))
         fl.addRow(get_text("Provider:", self.config.get("app_language", "en")), self.backend_combo)
 
-        self.openai_model_edit = QLineEdit(self.config.get("openai_model", "gpt-4.1"))
+        self.openai_model_edit = QLineEdit(self.config.get("openai_model", "gpt-4o"))
         fl.addRow(get_text("OpenAI Model:", self.config.get("app_language", "en")), self.openai_model_edit)
+
+        self.gemini_model_edit = QLineEdit(self.config.get("gemini_model", "gemini-2.0-flash"))
+        self.gemini_model_edit.setPlaceholderText("gemini-2.0-flash / gemini-2.5-pro / gemini-1.5-pro")
+        fl.addRow("Gemini Model:", self.gemini_model_edit)
 
         self.ollama_model_edit = QLineEdit(self.config.get("ollama_model", "llama3"))
         fl.addRow(get_text("Ollama Model:", self.config.get("app_language", "en")), self.ollama_model_edit)
@@ -589,9 +617,11 @@ class SettingsDialog(QDialog):
     def _save_and_close(self) -> None:
         """Collect all widget values into config, persist to disk, and close the dialog."""
         self.config["openai_api_key"] = self.openai_key_edit.text().strip()
+        self.config["gemini_api_key"] = self.gemini_key_edit.text().strip()
         self.config["ollama_url"] = self.ollama_url_edit.text().strip()
         self.config["ai_backend"] = self.backend_combo.currentText()
         self.config["openai_model"] = self.openai_model_edit.text().strip()
+        self.config["gemini_model"] = self.gemini_model_edit.text().strip()
         self.config["ollama_model"] = self.ollama_model_edit.text().strip()
         self.config["stt_backend"] = self.stt_combo.currentText()
         self.config["whisper_model"] = self.whisper_model_edit.text().strip()

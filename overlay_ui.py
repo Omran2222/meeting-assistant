@@ -10,6 +10,7 @@ from PyQt5.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QTextEdit, QScrollArea, QPushButton, QFrame, QSizeGrip,
     QShortcut, QSlider, QGraphicsDropShadowEffect, QDesktopWidget,
+    QTabWidget,
 )
 from PyQt5.QtCore import (
     Qt, QPoint, QTimer, pyqtSignal, QSize, QPropertyAnimation,
@@ -158,6 +159,62 @@ class ResponseCard(QFrame):
         clipboard.setText(text)
 
 
+class QuestionCard(QFrame):
+    """
+    Card showing a filtered interviewer question with its intent badge.
+    Displayed in the Questions tab to help the user track what's being asked.
+    """
+
+    _INTENT_LABELS = {
+        "question": "❓ سؤال تقني",
+        "code_discussion": "💻 نقاش كود",
+        "behavioral": "🤝 سلوكي",
+    }
+
+    def __init__(self, question: str, intent: str = "question", scale: float = 1.0, parent=None):
+        """Initialize a question card with text, intent badge, and copy button."""
+        super().__init__(parent)
+        self.setObjectName("questionCard")
+        self._raw_question = question
+        self._intent = intent
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(_s(14, scale), _s(8, scale), _s(14, scale), _s(8, scale))
+        layout.setSpacing(_s(4, scale))
+
+        # Intent badge
+        badge_text = self._INTENT_LABELS.get(intent, f"❓ {intent}")
+        badge = QLabel(badge_text)
+        badge.setObjectName("intentBadge")
+        badge.setStyleSheet(
+            f"color:#8ab4f8;font-size:{_s(11, scale)}px;font-weight:bold;"
+            f"padding:{_s(2, scale)}px {_s(6, scale)}px;margin-bottom:{_s(2, scale)}px;"
+        )
+        _apply_text_direction(badge, badge_text)
+        layout.addWidget(badge)
+
+        # Question text
+        self.question_label = QLabel()
+        self.question_label.setObjectName("questionText")
+        self.question_label.setWordWrap(True)
+        self.question_label.setTextFormat(Qt.RichText)
+        self.question_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.question_label.setText(_format_response_html(question))
+        layout.addWidget(self.question_label)
+
+        # Copy button
+        btn_row = QHBoxLayout()
+        btn_row.addStretch()
+        copy_btn = QPushButton("📋")
+        copy_btn.setObjectName("copyCardBtn")
+        copy_btn.setFixedSize(_s(28, scale), _s(24, scale))
+        copy_btn.setToolTip("نسخ السؤال")
+        copy_btn.setCursor(QCursor(Qt.PointingHandCursor))
+        copy_btn.clicked.connect(lambda: QApplication.clipboard().setText(question))
+        btn_row.addWidget(copy_btn)
+        layout.addLayout(btn_row)
+
+
 class OverlayWindow(QWidget):
     """
     Stealth overlay window.
@@ -170,6 +227,7 @@ class OverlayWindow(QWidget):
 
     new_transcript = pyqtSignal(str)
     new_response = pyqtSignal(str, str)
+    new_question = pyqtSignal(str, str)       # (core_question, intent) → Questions tab
     status_update = pyqtSignal(str)
     model_loading = pyqtSignal(bool)
     settings_changed = pyqtSignal(dict)
@@ -197,6 +255,7 @@ class OverlayWindow(QWidget):
         self._resize_start_geo = None
         self._resize_start_pos = None
         self._cards = []
+        self._question_cards = []
         self._is_listening = False
         self._is_snapped = False
         self._hidden = False
@@ -324,7 +383,12 @@ class OverlayWindow(QWidget):
         self.live_label.setContentsMargins(_s(14, sc), _s(6, sc), _s(14, sc), _s(6, sc))
         cl.addWidget(self.live_label)
 
-        # ── Scroll area for responses ──
+        # ── Tabbed content area: Answers + Questions ──
+        self.tabs = QTabWidget()
+        self.tabs.setObjectName("mainTabs")
+        self.tabs.setLayoutDirection(Qt.RightToLeft)
+
+        # Tab 1: AI Answers
         self.scroll_area = QScrollArea()
         self.scroll_area.setObjectName("scrollArea")
         self.scroll_area.setWidgetResizable(True)
@@ -333,13 +397,32 @@ class OverlayWindow(QWidget):
 
         self.scroll_content = QWidget()
         self.scroll_content.setObjectName("scrollContent")
-        self.scroll_content.setLayoutDirection(Qt.RightToLeft)  # container starts from right
+        self.scroll_content.setLayoutDirection(Qt.RightToLeft)
         self.scroll_layout = QVBoxLayout(self.scroll_content)
         self.scroll_layout.setContentsMargins(_s(8, sc), _s(8, sc), _s(8, sc), _s(8, sc))
         self.scroll_layout.setSpacing(_s(8, sc))
         self.scroll_layout.addStretch()
         self.scroll_area.setWidget(self.scroll_content)
-        cl.addWidget(self.scroll_area)
+        self.tabs.addTab(self.scroll_area, "💡 الإجابات")
+
+        # Tab 2: Filtered Questions
+        self.questions_scroll = QScrollArea()
+        self.questions_scroll.setObjectName("scrollArea")
+        self.questions_scroll.setWidgetResizable(True)
+        self.questions_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.questions_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+
+        self.questions_content = QWidget()
+        self.questions_content.setObjectName("scrollContent")
+        self.questions_content.setLayoutDirection(Qt.RightToLeft)
+        self.questions_layout = QVBoxLayout(self.questions_content)
+        self.questions_layout.setContentsMargins(_s(8, sc), _s(8, sc), _s(8, sc), _s(8, sc))
+        self.questions_layout.setSpacing(_s(8, sc))
+        self.questions_layout.addStretch()
+        self.questions_scroll.setWidget(self.questions_content)
+        self.tabs.addTab(self.questions_scroll, "🎤 الأسئلة")
+
+        cl.addWidget(self.tabs)
 
         # ── Bottom bar ──
         bb = QFrame()
@@ -415,6 +498,7 @@ class OverlayWindow(QWidget):
     def _setup_signals(self) -> None:
         """Connect internal PyQt signals to their handler slots."""
         self.new_transcript.connect(self._update_live_transcript)
+        self.new_question.connect(self._add_question_card)
         self.status_update.connect(self._update_status)
         self.model_loading.connect(self._on_model_loading)
 
@@ -614,6 +698,49 @@ class OverlayWindow(QWidget):
             #donateBtn:hover {{
                 background-color: rgba(100, 40, 60, 140);
                 color: #ff90b0;
+            }}
+            #mainTabs {{
+                background: transparent;
+                border: none;
+            }}
+            #mainTabs::pane {{
+                background: transparent;
+                border: none;
+                border-top: 1px solid rgba(50, 55, 70, 130);
+            }}
+            #mainTabs QTabBar::tab {{
+                background-color: rgba(30, 30, 40, 220);
+                color: rgba(140, 145, 165, 200);
+                border: 1px solid rgba(50, 55, 70, 130);
+                border-bottom: none;
+                padding: {_s(5, sc)}px {_s(14, sc)}px;
+                font-size: {fs_small}px;
+                font-weight: bold;
+                border-top-left-radius: {_s(6, sc)}px;
+                border-top-right-radius: {_s(6, sc)}px;
+                margin-right: {_s(2, sc)}px;
+            }}
+            #mainTabs QTabBar::tab:selected {{
+                background-color: rgba(22, 22, 26, 255);
+                color: rgba(140, 180, 248, 255);
+                border-bottom: 2px solid rgba(100, 160, 255, 200);
+            }}
+            #mainTabs QTabBar::tab:hover:!selected {{
+                background-color: rgba(40, 42, 55, 220);
+                color: rgba(180, 190, 210, 230);
+            }}
+            #questionCard {{
+                background-color: rgba(28, 35, 45, 240);
+                border: 1px solid rgba(55, 70, 90, 160);
+                border-radius: {_s(7, sc)}px;
+            }}
+            #questionText {{
+                color: rgba(210, 220, 240, 240);
+                font-size: {fs_resp}px;
+                line-height: 1.4;
+            }}
+            #intentBadge {{
+                color: rgba(138, 180, 248, 220);
             }}
         """)
 
@@ -852,6 +979,24 @@ class OverlayWindow(QWidget):
         while len(self._cards) > 50:
             self._cards.pop(0).deleteLater()
 
+    def _add_question_card(self, question: str, intent: str) -> None:
+        """
+        Create a new question card and add it to the Questions tab scroll area.
+
+        Args:
+            question: The filtered/extracted core question from the interviewer.
+            intent: Classification intent (question, code_discussion, behavioral).
+        """
+        card = QuestionCard(question, intent, self._sc)
+        self.questions_layout.insertWidget(self.questions_layout.count() - 1, card)
+        self._question_cards.append(card)
+        QTimer.singleShot(80, lambda: self.questions_scroll.verticalScrollBar().setValue(
+            self.questions_scroll.verticalScrollBar().maximum()
+        ))
+        # Cap at 50 questions
+        while len(self._question_cards) > 50:
+            self._question_cards.pop(0).deleteLater()
+
     def _update_live_transcript(self, text: str) -> None:
         """Update the live transcript indicator with the latest speech snippet."""
         display = text if len(text) <= 100 else "…" + text[-97:]
@@ -961,8 +1106,11 @@ class OverlayWindow(QWidget):
         self.show()
 
     def clear_responses(self) -> None:
-        """Remove all response cards from the scroll area and clear the live transcript."""
+        """Remove all response and question cards from both tabs and clear the live transcript."""
         for card in self._cards:
             card.deleteLater()
         self._cards.clear()
+        for card in self._question_cards:
+            card.deleteLater()
+        self._question_cards.clear()
         self.live_label.setText("")

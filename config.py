@@ -35,6 +35,8 @@ DEFAULT_CONFIG = {
     "ai_backend": os.getenv("AI_BACKEND", "openai"),
     "openai_api_key": os.getenv("OPENAI_API_KEY", ""),
     "openai_model": os.getenv("OPENAI_MODEL", "gpt-4o"),
+    "gemini_api_key": os.getenv("GEMINI_API_KEY", ""),
+    "gemini_model": os.getenv("GEMINI_MODEL", "gemini-2.0-flash"),
     "ollama_url": os.getenv("OLLAMA_URL", "http://localhost:11434"),
     "ollama_model": os.getenv("OLLAMA_MODEL", "llama3"),
     "stt_backend": os.getenv("STT_BACKEND", "openai_api"),
