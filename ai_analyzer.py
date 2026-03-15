@@ -53,6 +53,8 @@ class AIAnalyzer:
                 messages=[
                     {"role": "system", "content": (
                         "You are a silent intent classifier for a live Arabic/English software engineering interview.\n"
+                        "The speaker may use ANY Arabic dialect: Egyptian (مصري), Saudi/Gulf (خليجي), Levantine (شامي), "
+                        "Moroccan (مغربي), or Modern Standard Arabic. Understand all dialects equally.\n"
                         "The transcript may contain multiple sentences of conversation. "
                         "Your job: identify ONLY the LAST technical question or request — ignore everything before it.\n"
                         "Respond with ONLY a JSON object, no extra text.\n"
@@ -66,6 +68,7 @@ class AIAnalyzer:
                         "- intent=behavioral for soft-skill questions (e.g., teamwork, conflict resolution).\n"
                         "- core must be the SINGLE LAST question, not a summary of everything.\n"
                         "- Keep the full technical detail in 'core' — do NOT oversimplify.\n"
+                        "- Convert dialectal Arabic to clear Modern Standard Arabic in 'core' for clarity.\n"
                         "- Transliterate ALL English technical terms into Arabic phonetics in 'core'.\n"
                         "  Examples: API=إيه بي آي, thread=ثريد, deployment=ديبلويمنت, backend=باك إند, framework=فريمورك."
                     )},

@@ -34,7 +34,7 @@ translations = {
         "ar+en — Mixed": "ar+en — Mixed",
         "Theme:": "Theme:",
         "Font Size:": "Font Size:",
-        "Opacity (70-100%):": "Opacity (70-100%):",
+        "Opacity (80-100%):": "Opacity (80-100%):",
         "Application Language:": "Application Language:",
         "English": "English",
         "Arabic": "Arabic",
@@ -87,7 +87,7 @@ translations = {
         "ar+en — Mixed": "ar+en — مزيج",
         "Theme:": "الثيم:",
         "Font Size:": "حجم الخط:",
-        "Opacity (70-100%):": "الشفافية (70-100%):",
+        "Opacity (80-100%):": "الشفافية (80-100%):",
         "Application Language:": "لغة التطبيق:",
         "English": "إنجليزي",
         "Arabic": "عربي",
@@ -107,9 +107,11 @@ translations = {
     }
 }
 
-def get_text(key, lang="en"):
+def get_text(key: str, lang: str = "en") -> str:
+    """Look up a UI string by key and language, falling back to English then the key itself."""
     return translations.get(lang, translations["en"]).get(key, key)
 
-def is_rtl(lang="en"):
+def is_rtl(lang: str = "en") -> bool:
+    """Return True if the given language uses a right-to-left script."""
     return lang == "ar"
 

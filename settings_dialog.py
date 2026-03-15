@@ -19,7 +19,7 @@ from i18n import get_text, is_rtl
 # ─────────────────────────── helpers ───────────────────────────
 
 def _btn(text, color="#2d6ed2", hover="#3782eb", min_w=120, parent=None):
-    b = QPushButton(text, parent)
+    """Create a styled QPushButton with custom colors and minimum width."""
     b.setMinimumWidth(min_w)
     b.setStyleSheet(f"""
         QPushButton {{
@@ -39,7 +39,7 @@ def _btn(text, color="#2d6ed2", hover="#3782eb", min_w=120, parent=None):
 
 
 def _section(title: str, lang: str = "en") -> QLabel:
-    lbl = QLabel(title)
+    """Create a styled section header QLabel with proper RTL/LTR alignment."""
     lbl.setStyleSheet(
         "color:#8ab4f8;font-size:12px;font-weight:bold;"
         "border-bottom:1px solid #3a3a4a;padding-bottom:4px;margin-top:8px;"
@@ -179,7 +179,7 @@ TERMS_TEXT = """
 
 class SettingsDialog(QDialog):
     def __init__(self, config: dict, parent=None):
-        super().__init__(parent)
+        """Initialize SettingsDialog with a working copy of the configuration."""
         self.config = config.copy()  # work on a copy; save only on Apply
         self.setWindowTitle(get_text("Settings — Meeting AI", self.config.get("app_language", "en")))
         self.setWindowFlags(self.windowFlags() & ~Qt.WindowContextHelpButtonHint)
@@ -191,8 +191,8 @@ class SettingsDialog(QDialog):
 
     # ──── main layout ────
 
-    def _build_ui(self):
-        root = QVBoxLayout(self)
+    def _build_ui(self) -> None:
+        """Construct the main dialog layout with tabbed settings pages."""
         root.setContentsMargins(16, 16, 16, 16)
         root.setSpacing(12)
 
@@ -231,7 +231,8 @@ class SettingsDialog(QDialog):
 
     # ──── Tab 1: API Keys ────
 
-    def _tab_keys(self):
+    def _tab_keys(self) -> QWidget:
+        """Build the API Keys tab with OpenAI key input and test button."""
         w = QWidget()
         layout = QVBoxLayout(w)
         layout.setContentsMargins(18, 18, 18, 18)
@@ -292,7 +293,8 @@ class SettingsDialog(QDialog):
         self.test_btn.clicked.connect(self._test_openai_key)
         return w
 
-    def _test_openai_key(self):
+    def _test_openai_key(self) -> None:
+        """Test the OpenAI API key in a background thread to avoid blocking the UI."""
         self.test_btn.setEnabled(False)
         self.test_result.setText(get_text("⏳ Testing...", self.config.get("app_language", "en")))
         key = self.openai_key_edit.text().strip()
@@ -324,7 +326,8 @@ class SettingsDialog(QDialog):
 
     # ──── Tab 2: Model ────
 
-    def _tab_model(self):
+    def _tab_model(self) -> QWidget:
+        """Build the Model tab with AI provider, model name, and STT settings."""
         w = QWidget()
         layout = QVBoxLayout(w)
         layout.setContentsMargins(18, 18, 18, 18)
@@ -379,7 +382,8 @@ class SettingsDialog(QDialog):
 
     # ──── Tab 3: Appearance ────
 
-    def _tab_appearance(self):
+    def _tab_appearance(self) -> QWidget:
+        """Build the Appearance tab with theme, font, opacity, and language options."""
         w = QWidget()
         layout = QVBoxLayout(w)
         layout.setContentsMargins(18, 18, 18, 18)
@@ -414,18 +418,18 @@ class SettingsDialog(QDialog):
         # Opacity
         op_row = QHBoxLayout()
         self.opacity_spin = QSpinBox()
-        self.opacity_spin.setRange(70, 100)
+        self.opacity_spin.setRange(80, 100)
         self.opacity_spin.setSuffix(" %")
-        self.opacity_spin.setValue(int(self.config.get("overlay_opacity", 0.85) * 100))
+        self.opacity_spin.setValue(int(self.config.get("overlay_opacity", 1.0) * 100))
         self.opacity_slider = QSlider(Qt.Horizontal)
-        self.opacity_slider.setRange(70, 100)
+        self.opacity_slider.setRange(80, 100)
         self.opacity_slider.setValue(self.opacity_spin.value())
         self.opacity_slider.setMinimumWidth(160)
         self.opacity_spin.valueChanged.connect(self.opacity_slider.setValue)
         self.opacity_slider.valueChanged.connect(self.opacity_spin.setValue)
         op_row.addWidget(self.opacity_slider, 1)
         op_row.addWidget(self.opacity_spin)
-        fl.addRow(get_text("Opacity (70-100%):", self.config.get("app_language", "en")), op_row)
+        fl.addRow(get_text("Opacity (80-100%):", self.config.get("app_language", "en")), op_row)
 
         layout.addWidget(g)
         layout.addStretch()
@@ -433,7 +437,8 @@ class SettingsDialog(QDialog):
 
     # ──── Tab 4: System Prompt ────
 
-    def _tab_prompt(self):
+    def _tab_prompt(self) -> QWidget:
+        """Build the Prompt tab with editable system prompt and restore-default button."""
         w = QWidget()
         layout = QVBoxLayout(w)
         layout.setContentsMargins(18, 18, 18, 18)
@@ -463,14 +468,15 @@ class SettingsDialog(QDialog):
         layout.addLayout(row)
         return w
 
-    def _reset_prompt(self):
+    def _reset_prompt(self) -> None:
+        """Reset the system prompt text box to the factory default."""
         from config import DEFAULT_SYSTEM_PROMPT
         self.prompt_edit.setPlainText(DEFAULT_SYSTEM_PROMPT)
 
     # ──── Tab 5: Donation ────
 
-    def _tab_donation(self):
-        w = QWidget()
+    def _tab_donation(self) -> QWidget:
+        """Build the Donation tab with PayPal, Ko-fi, and IBAN support links."""
         layout = QVBoxLayout(w)
         layout.setContentsMargins(18, 16, 18, 16)
         layout.setSpacing(14)
@@ -541,13 +547,15 @@ class SettingsDialog(QDialog):
         layout.addWidget(note)
         return w
 
-    def _copy_to_clipboard(self, text):
+    def _copy_to_clipboard(self, text: str) -> None:
+        """Copy the given text to the system clipboard."""
         from PyQt5.QtWidgets import QApplication
         QApplication.clipboard().setText(text.strip())
 
     # ──── Tab 6: Terms ────
 
-    def _tab_terms(self):
+    def _tab_terms(self) -> QWidget:
+        """Build the Terms tab with usage disclaimer and acceptance checkbox."""
         w = QWidget()
         layout = QVBoxLayout(w)
         layout.setContentsMargins(18, 14, 18, 14)
@@ -578,7 +586,8 @@ class SettingsDialog(QDialog):
 
     # ──── Save ────
 
-    def _save_and_close(self):
+    def _save_and_close(self) -> None:
+        """Collect all widget values into config, persist to disk, and close the dialog."""
         self.config["openai_api_key"] = self.openai_key_edit.text().strip()
         self.config["ollama_url"] = self.ollama_url_edit.text().strip()
         self.config["ai_backend"] = self.backend_combo.currentText()
@@ -600,8 +609,8 @@ class SettingsDialog(QDialog):
         save_config(self.config)
         self.accept()
 
-    def get_config(self):
-        return self.config
+    def get_config(self) -> dict:
+        """Return the current (possibly modified) configuration dictionary."""
 
 
 # ─────────────────────────── first-run dialog ───────────────────────────
@@ -620,7 +629,8 @@ class FirstRunDialog(QDialog):
         self.setStyleSheet(DIALOG_STYLE)
         self._build()
 
-    def _build(self):
+    def _build(self) -> None:
+        """Construct the first-run welcome dialog with terms and start button."""
         lay = QVBoxLayout(self)
         lay.setContentsMargins(24, 20, 24, 20)
         lay.setSpacing(14)

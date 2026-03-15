@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
-Notes Widget – Main Entry Point
+Meeting AI — Main Entry Point
+Orchestrates audio capture, transcription, AI analysis, and overlay UI.
 """
 import sys
 import os
@@ -10,6 +11,7 @@ import signal
 import logging
 import ctypes
 import ctypes.util
+import fcntl
 
 from PyQt5.QtWidgets import QApplication
 from PyQt5.QtCore import QTimer, Qt
@@ -36,6 +38,30 @@ _ch.setLevel(logging.INFO)
 _ch.setFormatter(logging.Formatter("[MAIN] %(message)s"))
 logger.addHandler(_ch)
 
+# ──────── Single Instance Lock ────────
+LOCK_PATH = os.path.expanduser("~/.local/share/meeting-assistant/.lock")
+_lock_file = None
+
+
+def _acquire_single_instance() -> bool:
+    """
+    Acquire an exclusive file lock to enforce single-instance execution.
+    Returns True if this is the only running instance, False otherwise.
+    Uses fcntl.flock which auto-releases on process exit.
+    """
+    global _lock_file
+    os.makedirs(os.path.dirname(LOCK_PATH), exist_ok=True)
+    try:
+        _lock_file = open(LOCK_PATH, "w")
+        fcntl.flock(_lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        _lock_file.write(str(os.getpid()))
+        _lock_file.flush()
+        logger.info(f"Single-instance lock acquired (PID {os.getpid()})")
+        return True
+    except (OSError, IOError):
+        logger.warning("Another instance is already running — exiting.")
+        return False
+
 
 def _set_process_name(name="meeting-assistant"):
     """Set the process name visible in ps/top/htop."""
@@ -54,8 +80,14 @@ def _set_process_name(name="meeting-assistant"):
 
 
 class MeetingAssistant:
+    """
+    Main application controller.
+    Owns and orchestrates all components: AudioCapture, Transcriber, AIAnalyzer, OverlayWindow.
+    Manages the audio→transcription→AI pipeline lifecycle.
+    """
 
-    def __init__(self):
+    def __init__(self) -> None:
+        """Initialize config and set all component references to None."""
         self.config = load_config()
         self.audio = None
         self.transcriber = None
@@ -64,7 +96,14 @@ class MeetingAssistant:
         self._running = False
         self._pipeline_thread = None
 
-    def _check_api_key(self):
+    def _check_api_key(self) -> bool:
+        """
+        Verify that an OpenAI API key is available if the OpenAI backend is selected.
+        Falls back to OPENAI_API_KEY environment variable if not in config.
+
+        Returns:
+            True if a key is available or not needed (Ollama), False otherwise.
+        """
         if self.config.get("ai_backend") == "openai":
             key = self.config.get("openai_api_key", "")
             if not key:
@@ -76,7 +115,8 @@ class MeetingAssistant:
                 return False
         return True
 
-    def _init_components(self):
+    def _init_components(self) -> None:
+        """Create fresh AudioCapture, Transcriber, and AIAnalyzer instances from config."""
         logger.info("Initializing components...")
         logger.info(f"Config: audio_source={self.config.get('audio_source')}, stt_backend={self.config.get('stt_backend')}, ai_backend={self.config.get('ai_backend')}")
         self.audio = AudioCapture(
@@ -87,7 +127,8 @@ class MeetingAssistant:
         self.analyzer = AIAnalyzer(self.config)
         logger.info("All components initialized")
 
-    def _load_model_async(self):
+    def _load_model_async(self) -> None:
+        """Load the STT model in a background thread to avoid blocking the UI."""
         self.window.model_loading.emit(True)
 
         def _load():
@@ -101,7 +142,8 @@ class MeetingAssistant:
 
         threading.Thread(target=_load, daemon=True).start()
 
-    def _start_pipeline(self):
+    def _start_pipeline(self) -> None:
+        """Start audio capture, transcription, and AI analysis in background threads."""
         if self._running:
             return
         self._running = True
@@ -122,8 +164,8 @@ class MeetingAssistant:
         self._pipeline_thread = threading.Thread(target=self._poll_responses, daemon=True)
         self._pipeline_thread.start()
 
-    def _stop_pipeline(self):
-        logger.info("Stopping pipeline...")
+    def _stop_pipeline(self) -> None:
+        """Gracefully stop all pipeline components (audio, transcriber, analyzer)."""
         self._running = False
         if self.audio:
             self.audio.stop()
@@ -134,7 +176,8 @@ class MeetingAssistant:
         if self.window:
             self.window.status_update.emit("⏸ Paused")
 
-    def _poll_responses(self):
+    def _poll_responses(self) -> None:
+        """Poll the analyzer response queue and emit UI signals for new results."""
         while self._running:
             try:
                 response = self.analyzer.get_response(timeout=0.5)
@@ -144,7 +187,8 @@ class MeetingAssistant:
             except Exception:
                 time.sleep(0.5)
 
-    def _on_listen_toggle(self):
+    def _on_listen_toggle(self) -> None:
+        """Handle UI listen toggle — start or stop the pipeline accordingly."""
         if self.window.is_listening:
             self._start_pipeline()
         else:
@@ -189,8 +233,21 @@ class MeetingAssistant:
         if self.window:
             self.window.status_update.emit(get_text("⚙ Settings Applied", lang))
 
-    def run(self):
+    def run(self) -> int:
+        """
+        Main application entry point.
+        Creates QApplication, enforces single-instance, initializes all components,
+        and starts the Qt event loop.
+
+        Returns:
+            Exit code (0 = success).
+        """
         _set_process_name("meeting-assistant")
+
+        # Enforce single instance — prevent duplicate overlay windows
+        if not _acquire_single_instance():
+            print("⚠ Meeting AI is already running. Exiting.")
+            return 1
 
         app = QApplication(sys.argv)
         app.setApplicationName("Meeting AI")
@@ -281,7 +338,7 @@ def main():
     if args.language:
         assistant.config["language"] = args.language
     if args.opacity:
-        assistant.config["overlay_opacity"] = max(0.7, min(1.0, args.opacity))
+        assistant.config["overlay_opacity"] = max(0.8, min(1.0, args.opacity))
     return assistant.run()
 
 

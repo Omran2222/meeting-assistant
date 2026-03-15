@@ -99,11 +99,17 @@ def _s(val, scale):
 
 
 class ResponseCard(QFrame):
-    """Single response card with per-line RTL/LTR HTML rendering."""
+    """
+    Single response card with per-line RTL/LTR HTML rendering.
+    Displays an AI response with optional transcript and a copy button.
+    """
 
-    def __init__(self, transcript="", response="", scale=1.0, parent=None):
+    def __init__(self, transcript: str = "", response: str = "", scale: float = 1.0, parent=None):
         super().__init__(parent)
         self.setObjectName("responseCard")
+        self._raw_response = response
+        self._raw_transcript = transcript
+
         layout = QVBoxLayout(self)
         layout.setContentsMargins(_s(14, scale), _s(10, scale), _s(14, scale), _s(10, scale))
         layout.setSpacing(_s(4, scale))
@@ -131,6 +137,26 @@ class ResponseCard(QFrame):
         self.response_label.setText(_format_response_html(response))
         layout.addWidget(self.response_label)
 
+        # Copy button row
+        btn_row = QHBoxLayout()
+        btn_row.addStretch()
+        self.copy_btn = QPushButton("📋")
+        self.copy_btn.setObjectName("copyCardBtn")
+        self.copy_btn.setFixedSize(_s(28, scale), _s(24, scale))
+        self.copy_btn.setToolTip("نسخ")
+        self.copy_btn.setCursor(QCursor(Qt.PointingHandCursor))
+        self.copy_btn.clicked.connect(self._copy_to_clipboard)
+        btn_row.addWidget(self.copy_btn)
+        layout.addLayout(btn_row)
+
+    def _copy_to_clipboard(self) -> None:
+        """Copy the card's response text to the system clipboard."""
+        clipboard = QApplication.clipboard()
+        text = self._raw_response
+        if self._raw_transcript:
+            text = f"🎤 {self._raw_transcript}\n💡 {self._raw_response}"
+        clipboard.setText(text)
+
 
 class OverlayWindow(QWidget):
     """
@@ -157,7 +183,13 @@ class OverlayWindow(QWidget):
     }
     _EDGE_MARGIN = 8
 
-    def __init__(self, config):
+    def __init__(self, config: dict):
+        """
+        Initialize the overlay window with config, session history, and UI setup.
+
+        Args:
+            config: Application configuration dictionary.
+        """
         super().__init__()
         self.config = config
         self._drag_pos = None
@@ -174,6 +206,10 @@ class OverlayWindow(QWidget):
         self._screen = _screen_info()
         self._sc = self._screen["scale"]
 
+        # Session history for persistent logging
+        from session_history import SessionHistory
+        self.session = SessionHistory()
+
         self._setup_window()
         self._setup_ui()
         self._setup_shortcuts()
@@ -182,7 +218,8 @@ class OverlayWindow(QWidget):
 
     # ──────────────── Window Setup ────────────────
 
-    def _setup_window(self):
+    def _setup_window(self) -> None:
+        """Configure window flags, opacity, size, and position for stealth overlay."""
         flags = (
             Qt.FramelessWindowHint
             | Qt.WindowStaysOnTopHint
@@ -192,7 +229,7 @@ class OverlayWindow(QWidget):
         self.setWindowFlags(flags)
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)  # don't steal focus
-        self.setWindowOpacity(max(0.70, self.config.get("overlay_opacity", 0.85)))
+        self.setWindowOpacity(max(0.80, self.config.get("overlay_opacity", 1.0)))
 
         # Set a proper window title and class
         self.setWindowTitle("Meeting AI")
@@ -212,7 +249,8 @@ class OverlayWindow(QWidget):
 
     # ──────────────── UI Layout ────────────────
 
-    def _setup_ui(self):
+    def _setup_ui(self) -> None:
+        """Build the complete UI layout: title bar, status bar, live transcript, scroll area, bottom bar."""
         sc = self._sc
         self.main_layout = QVBoxLayout(self)
         self.main_layout.setContentsMargins(0, 0, 0, 0)
@@ -316,27 +354,21 @@ class OverlayWindow(QWidget):
         self.clear_btn.clicked.connect(self.clear_responses)
         bl.addWidget(self.clear_btn)
 
-        # Position presets
-        self.pos_top_btn = QPushButton("⬆ أعلى")
-        self.pos_top_btn.setObjectName("clearBtn")
-        self.pos_top_btn.setFixedHeight(_s(28, sc))
-        self.pos_top_btn.setToolTip("Move to top center (under camera)")
-        self.pos_top_btn.clicked.connect(lambda: self._move_to_preset("top"))
-        bl.addWidget(self.pos_top_btn)
+        # Copy all session text
+        self.copy_all_btn = QPushButton("📋 نسخ الكل")
+        self.copy_all_btn.setObjectName("clearBtn")
+        self.copy_all_btn.setFixedHeight(_s(28, sc))
+        self.copy_all_btn.setToolTip("Copy all session responses")
+        self.copy_all_btn.clicked.connect(self._copy_all_responses)
+        bl.addWidget(self.copy_all_btn)
 
-        self.pos_mid_btn = QPushButton("⬜ وسط")
-        self.pos_mid_btn.setObjectName("clearBtn")
-        self.pos_mid_btn.setFixedHeight(_s(28, sc))
-        self.pos_mid_btn.setToolTip("Move to middle of screen")
-        self.pos_mid_btn.clicked.connect(lambda: self._move_to_preset("middle"))
-        bl.addWidget(self.pos_mid_btn)
-
-        self.pos_right_btn = QPushButton("➡ جانب")
-        self.pos_right_btn.setObjectName("clearBtn")
-        self.pos_right_btn.setFixedHeight(_s(28, sc))
-        self.pos_right_btn.setToolTip("Snap to right side panel")
-        self.pos_right_btn.clicked.connect(lambda: self._move_to_preset("right"))
-        bl.addWidget(self.pos_right_btn)
+        # Session history viewer
+        self.history_btn = QPushButton("📂 السجل")
+        self.history_btn.setObjectName("clearBtn")
+        self.history_btn.setFixedHeight(_s(28, sc))
+        self.history_btn.setToolTip("View past sessions")
+        self.history_btn.clicked.connect(self._show_session_history)
+        bl.addWidget(self.history_btn)
 
         bl.addStretch()
 
@@ -346,12 +378,12 @@ class OverlayWindow(QWidget):
 
         self.opacity_slider = QSlider(Qt.Horizontal)
         self.opacity_slider.setObjectName("opacitySlider")
-        self.opacity_slider.setRange(70, 100)  # min 70% — always readable
-        init_op = max(70, int(self.config.get("overlay_opacity", 0.85) * 100))
+        self.opacity_slider.setRange(80, 100)  # min 80% — always readable
+        init_op = max(80, int(self.config.get("overlay_opacity", 1.0) * 100))
         self.opacity_slider.setValue(init_op)
         self.opacity_slider.setFixedWidth(_s(120, sc))
         self.opacity_slider.setFixedHeight(_s(22, sc))
-        self.opacity_slider.setToolTip("الشفافية (70-100%)")
+        self.opacity_slider.setToolTip("الشفافية (80-100%)")
         self.opacity_slider.valueChanged.connect(self._on_opacity_changed)
         bl.addWidget(self.opacity_slider)
 
@@ -366,8 +398,8 @@ class OverlayWindow(QWidget):
 
     # ──────────────── Keyboard shortcuts ────────────────
 
-    def _setup_shortcuts(self):
-        # Panic hide – single key, instant
+    def _setup_shortcuts(self) -> None:
+        """Register global keyboard shortcuts for overlay control."""
         QShortcut(QKeySequence("Ctrl+Shift+H"), self, self._panic_hide)
         # Toggle overlay
         QShortcut(QKeySequence("Ctrl+Shift+M"), self, self.toggle_visibility)
@@ -380,15 +412,16 @@ class OverlayWindow(QWidget):
         # Escape also hides
         QShortcut(QKeySequence("Escape"), self, self._panic_hide)
 
-    def _setup_signals(self):
-        self.new_response.connect(self._add_response_card)
+    def _setup_signals(self) -> None:
+        """Connect internal PyQt signals to their handler slots."""
         self.new_transcript.connect(self._update_live_transcript)
         self.status_update.connect(self._update_status)
         self.model_loading.connect(self._on_model_loading)
 
     # ──────────────── Stylesheet ────────────────
 
-    def _apply_style(self):
+    def _apply_style(self) -> None:
+        """Apply the complete dark-theme stylesheet with scale-aware font and element sizes."""
         sc = self._sc
         fs_title = _s(14, sc)
         fs_body = _s(14, sc)
@@ -502,6 +535,17 @@ class OverlayWindow(QWidget):
                 color: rgba(225, 228, 240, 245);
                 font-size: {fs_resp}px;
                 line-height: 1.4;
+            }}
+            #copyCardBtn {{
+                background: transparent;
+                color: rgba(120, 130, 150, 160);
+                border: none;
+                font-size: {_s(12, sc)}px;
+                border-radius: {_s(4, sc)}px;
+            }}
+            #copyCardBtn:hover {{
+                background-color: rgba(80, 80, 100, 140);
+                color: rgba(200, 210, 240, 240);
             }}
             #bottomBar {{
                 background-color: rgba(24, 24, 32, 250);
@@ -619,7 +663,8 @@ class OverlayWindow(QWidget):
 
     # ──────────────── Mouse events (drag + resize) ────────────────
 
-    def mousePressEvent(self, event):
+    def mousePressEvent(self, event) -> None:
+        """Handle mouse press for edge-resizing or title-bar dragging."""
         if event.button() == Qt.LeftButton:
             edge = self._edge_at(event.pos())
             if edge:
@@ -632,7 +677,8 @@ class OverlayWindow(QWidget):
                 self._drag_pos = event.globalPos() - self.frameGeometry().topLeft()
                 event.accept()
 
-    def mouseMoveEvent(self, event):
+    def mouseMoveEvent(self, event) -> None:
+        """Handle mouse move for resizing, dragging, or updating edge cursor."""
         if self._resize_edge and event.buttons() == Qt.LeftButton:
             self._do_resize(event.globalPos())
             event.accept()
@@ -649,13 +695,15 @@ class OverlayWindow(QWidget):
         else:
             self.unsetCursor()
 
-    def mouseReleaseEvent(self, event):
+    def mouseReleaseEvent(self, event) -> None:
+        """Reset drag and resize state on mouse button release."""
         self._drag_pos         = None
         self._resize_edge      = None
         self._resize_start_geo = None
         self._resize_start_pos = None
 
-    def mouseDoubleClickEvent(self, event):
+    def mouseDoubleClickEvent(self, event) -> None:
+        """Toggle snap or restore from minimized state on title bar double-click."""
         if self.title_bar.geometry().contains(event.pos()):
             if self._minimized_to_corner:
                 self._minimize_to_corner()  # restore
@@ -721,19 +769,20 @@ class OverlayWindow(QWidget):
     def _ghost_toggle(self):
         """Toggle between near-invisible (ghost) and normal opacity."""
         current = self.windowOpacity()
-        if current > 0.70:
+        if current > 0.80:
             # ghost mode: very dim but slider stays at 30% minimum
             self.setWindowOpacity(0.50)
             self.opacity_slider.blockSignals(True)
-            self.opacity_slider.setValue(70)
-            self.opacity_label.setText("50%")
+            self.opacity_slider.setValue(80)
+            self.opacity_label.setText("65%")
             self.opacity_slider.blockSignals(False)
         else:
-            val = max(70, int(self.config.get("overlay_opacity", 0.85) * 100))
+            val = max(80, int(self.config.get("overlay_opacity", 1.0) * 100))
             self.setWindowOpacity(val / 100.0)
             self.opacity_slider.setValue(val)
 
-    def toggle_visibility(self):
+    def toggle_visibility(self) -> None:
+        """Toggle between visible and hidden states."""
         if self.isVisible():
             self._panic_hide()
         else:
@@ -761,7 +810,8 @@ class OverlayWindow(QWidget):
 
     # ──────────────── Listening toggle ────────────────
 
-    def _toggle_listening(self):
+    def _toggle_listening(self) -> None:
+        """Toggle the listening state and update button appearance."""
         self._is_listening = not self._is_listening
         if self._is_listening:
             self.listen_btn.setText("⏸ Pause")
@@ -782,23 +832,72 @@ class OverlayWindow(QWidget):
 
     # ──────────────── UI updates ────────────────
 
-    def _add_response_card(self, transcript, response):
-        # transcript is intentionally omitted — AI response contains the refined question+answer
+    def _add_response_card(self, transcript: str, response: str) -> None:
+        """
+        Create a new response card and add it to the scroll area.
+        Also saves the entry to the session history for persistence.
+
+        Args:
+            transcript: Raw transcribed text (displayed in card if non-empty).
+            response: AI-generated response text.
+        """
         card = ResponseCard("", f"💡 {response}", self._sc)
         self.scroll_layout.insertWidget(self.scroll_layout.count() - 1, card)
         self._cards.append(card)
+        # Auto-save to session history
+        self.session.add_entry(transcript, response)
         QTimer.singleShot(80, lambda: self.scroll_area.verticalScrollBar().setValue(
             self.scroll_area.verticalScrollBar().maximum()
         ))
         while len(self._cards) > 50:
             self._cards.pop(0).deleteLater()
 
-    def _update_live_transcript(self, text):
+    def _update_live_transcript(self, text: str) -> None:
+        """Update the live transcript indicator with the latest speech snippet."""
         display = text if len(text) <= 100 else "…" + text[-97:]
         self.live_label.setText(f"🎤 {display}")
 
-    def _update_status(self, text):
+    def _update_status(self, text: str) -> None:
+        """Update the status bar label text."""
         self.status_label.setText(text)
+
+    def _copy_all_responses(self) -> None:
+        """Copy all current session responses to the system clipboard."""
+        full_text = self.session.get_full_text()
+        if full_text.strip():
+            QApplication.clipboard().setText(full_text)
+            self.status_label.setText("✓ تم نسخ الكل")
+        else:
+            self.status_label.setText("لا توجد ردود للنسخ")
+
+    def _show_session_history(self) -> None:
+        """
+        Show a dialog listing past saved sessions.
+        User can select a session to view and copy its contents.
+        """
+        from session_history import SessionHistory
+        sessions = SessionHistory.list_sessions()
+        if not sessions:
+            self.status_label.setText("لا توجد جلسات محفوظة")
+            return
+
+        # Build text from last 5 sessions
+        lines = []
+        for s in sessions[:5]:
+            entries = SessionHistory.load_session(s["file"])
+            if not entries:
+                continue
+            lines.append(f"══════ {s['date']}  ({s['entry_count']} ردود) ══════")
+            for entry in entries:
+                lines.append(f"  [{entry.get('timestamp', '')}]")
+                if entry.get("transcript"):
+                    lines.append(f"  🎤 {entry['transcript']}")
+                lines.append(f"  💡 {entry['response']}")
+                lines.append("")
+
+        text = "\n".join(lines)
+        QApplication.clipboard().setText(text)
+        self.status_label.setText(f"✓ تم نسخ سجل {len(sessions[:5])} جلسات")
 
     def _on_opacity_changed(self, value):
         """Slot: opacity slider moved — update window opacity + label."""
@@ -811,7 +910,8 @@ class OverlayWindow(QWidget):
         except Exception:
             pass
 
-    def _on_model_loading(self, loading):
+    def _on_model_loading(self, loading: bool) -> None:
+        """Update UI state when model is loading/ready."""
         if loading:
             self.status_label.setText("⏳ تحميل النموذج…")
             self.listen_btn.setEnabled(False)
@@ -821,7 +921,11 @@ class OverlayWindow(QWidget):
 
     # ──────────────── Settings & Donate ────────────────
 
-    def _open_settings(self):
+    def _open_settings(self) -> None:
+        """
+        Open the settings dialog safely.
+        Temporarily removes X11BypassWindowManagerHint to prevent X11 deadlocks.
+        """
         from settings_dialog import SettingsDialog
         self.hide()
         current_flags = self.windowFlags()
@@ -832,14 +936,15 @@ class OverlayWindow(QWidget):
             new_cfg = dlg.get_config()
             self.config.update(new_cfg)
             # Apply live settings immediately
-            new_op = max(70, int(new_cfg.get("overlay_opacity", 0.85) * 100))
+            new_op = max(80, int(new_cfg.get("overlay_opacity", 1.0) * 100))
             self.opacity_slider.setValue(new_op)
             self.settings_changed.emit(dict(new_cfg))
             
         self.setWindowFlags(current_flags)
         self.show()
 
-    def _open_donate(self):
+    def _open_donate(self) -> None:
+        """Open the settings dialog on the donation tab."""
         from settings_dialog import SettingsDialog
         self.hide()
         current_flags = self.windowFlags()
@@ -855,7 +960,8 @@ class OverlayWindow(QWidget):
         self.setWindowFlags(current_flags)
         self.show()
 
-    def clear_responses(self):
+    def clear_responses(self) -> None:
+        """Remove all response cards from the scroll area and clear the live transcript."""
         for card in self._cards:
             card.deleteLater()
         self._cards.clear()

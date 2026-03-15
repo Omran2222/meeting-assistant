@@ -6,23 +6,25 @@ Meeting AI is a **real-time desktop overlay assistant** for technical interviews
 
 - **Language:** Python 3.11+
 - **UI Framework:** PyQt5 (frameless overlay with `X11BypassWindowManagerHint`)
-- **AI Backends:** OpenAI API (`gpt-4.1`) or local Ollama (`llama3`)
+- **AI Backends:** OpenAI API (`gpt-4o`) or local Ollama (`llama3`)
 - **STT Backends:** OpenAI Whisper API (cloud) or `faster-whisper` (local)
 - **Audio:** PipeWire/PulseAudio via `sounddevice` + `pactl`
 - **Packaging:** Flatpak for Flathub / Bazzite Bazaar
 - **Config:** `~/.config/meeting-assistant/config.json`
 - **Logs:** `~/.local/share/meeting-assistant/logs/`
+- **Session History:** `~/.local/share/meeting-assistant/sessions/`
 
 ## 2. Architecture & Module Map
 
 ```
-main.py              → App entry point, orchestrates all components
+main.py              → App entry point, single-instance lock, orchestrates all components
 ├── config.py        → Load/save JSON config, env defaults, system prompt
 ├── audio_capture.py → PipeWire/PulseAudio smart audio source detection & capture
 ├── transcriber.py   → Speech-to-text (OpenAI Whisper API or local faster-whisper)
 ├── ai_analyzer.py   → Two-stage AI pipeline: classify intent → generate answer
 ├── overlay_ui.py    → Frameless transparent overlay (PyQt5), response cards, shortcuts
 ├── settings_dialog.py → Tabbed settings dialog + FirstRunDialog (terms of use)
+├── session_history.py → Persistent session logging (JSON files, copy support)
 ├── i18n.py          → Internationalization (Arabic/English) via get_text()
 └── flatpak/         → Flatpak manifest, desktop entry, AppStream metadata
 ```
@@ -34,6 +36,7 @@ Microphone/Desktop Audio
     → Transcriber (audio_queue → transcript_queue)
       → AIAnalyzer (transcript_queue → response_queue)
         → OverlayWindow (response cards via Qt signals)
+          → SessionHistory (auto-saved after each AI response)
 ```
 
 Each stage runs in its own **daemon thread**. Communication is via `queue.Queue` instances. The UI thread receives updates via **PyQt5 signals** only — never call UI methods from worker threads.
@@ -117,7 +120,29 @@ Devices may run at 48kHz; Whisper needs 16kHz. Linear interpolation resampling i
 - `load_config()` merges saved config with defaults (new keys auto-added)
 - `save_config()` writes JSON with `ensure_ascii=False` for Arabic support
 
-## 8. Performance Guidelines
+## 8. Single-Instance Mechanism
+
+The app uses `fcntl.flock()` on a lock file (`/tmp/meeting-assistant.lock`) to prevent duplicate instances. The lock auto-releases when the process dies — no stale PID files. The global `_lock_file` handle must remain open for the lock's lifetime.
+
+```python
+# In main.py — called once in run()
+if not _acquire_single_instance():
+    print("⚠ Meeting AI is already running.")
+    return 1
+```
+
+## 9. Session History (`session_history.py`)
+
+Sessions are auto-saved as JSON in `~/.local/share/meeting-assistant/sessions/`. Each session file contains all Q&A pairs from a single app run.
+
+- `SessionHistory.add_entry(transcript, response)` — append and auto-save
+- `SessionHistory.list_sessions()` — list all saved sessions (newest first)
+- `SessionHistory.load_session(path)` — load a specific session file
+- `SessionHistory.get_full_text()` — get the entire current session as copyable text
+
+The overlay has a **📂 History** button that opens a session browser dialog, and a **📋 Copy All** button for the current session.
+
+## 10. Performance Guidelines
 
 ### Hot-Swapping Config
 In `_apply_runtime_config()`, only recreate heavy AI/audio pipelines when backend settings change. UI-only changes (`overlay_opacity`, `font_size`, `theme`, `app_language`) skip pipeline restart.
@@ -127,7 +152,7 @@ In `_apply_runtime_config()`, only recreate heavy AI/audio pipelines when backen
 - Cap response cards at 50 in the overlay
 - Use `deleteLater()` for Qt widget cleanup
 
-## 9. Flatpak Packaging
+## 11. Flatpak Packaging
 
 - App ID: `io.github.amarty2030.MeetingAI`
 - Runtime: `org.freedesktop.Platform//23.08` + Python 3.11 SDK extension
@@ -135,17 +160,18 @@ In `_apply_runtime_config()`, only recreate heavy AI/audio pipelines when backen
 - Permissions: Wayland + X11 fallback, PulseAudio, network, config/data dirs
 - Desktop entry and AppStream metadata in `flatpak/`
 
-## 10. File Inventory
+## 12. File Inventory
 
 | File | Purpose |
 |------|---------|
-| `main.py` | Entry point, `MeetingAssistant` class, pipeline orchestration |
+| `main.py` | Entry point, `MeetingAssistant` class, single-instance lock, pipeline orchestration |
 | `config.py` | Config load/save, defaults, system prompt |
 | `audio_capture.py` | `AudioCapture` — PipeWire source detection + sounddevice streaming |
-| `transcriber.py` | `Transcriber` — Whisper API or local faster-whisper |
-| `ai_analyzer.py` | `AIAnalyzer` — Two-stage classify→answer pipeline |
-| `overlay_ui.py` | `OverlayWindow` — Frameless overlay, `ResponseCard`, shortcuts |
+| `transcriber.py` | `Transcriber` — Whisper API or local faster-whisper, Arabic dialect prompts |
+| `ai_analyzer.py` | `AIAnalyzer` — Two-stage classify→answer pipeline with dedup |
+| `overlay_ui.py` | `OverlayWindow` — Frameless overlay, `ResponseCard`, copy, history, shortcuts |
 | `settings_dialog.py` | `SettingsDialog` + `FirstRunDialog` — Tabbed config UI |
+| `session_history.py` | `SessionHistory` — Persistent JSON session logging with copy support |
 | `i18n.py` | `get_text()`, `is_rtl()` — Translation dictionaries |
 | `run.sh` | Bash launcher (activates venv, ensures PipeWire) |
 | `requirements.txt` | Python dependencies |

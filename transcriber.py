@@ -117,10 +117,12 @@ class Transcriber:
                 "response_format": "json",
                 "temperature": 0.0,
                 "prompt": (
-                    "مقابلة عمل تقنية. الكلام عربي أو إنجليزي أو مزيج بينهما. "
-                    "يتضمن مصطلحات تقنية: API, thread, deployment, backend, "
-                    "framework, database, algorithm, design pattern, microservices. "
-                    "اكتب كل ما يقال بدقة تامة — لا تختصر ولا تحذف."
+                    "مقابلة عمل تقنية. الكلام بالعربي بلهجات مختلفة (مصرية، سعودية، خليجية، شامية، مغربية) "
+                    "أو إنجليزي أو مزيج بينهما. "
+                    "يتضمن مصطلحات تقنية: API, thread, deployment, backend, frontend, "
+                    "framework, database, algorithm, design pattern, microservices, "
+                    "Docker, Kubernetes, CI/CD, REST, GraphQL, React, Python, Java. "
+                    "اكتب كل ما يقال بدقة تامة كما يُنطق — لا تختصر ولا تحذف ولا تصحح اللهجة."
                 ),
             }
             if self.language and self.language.lower() != "auto":

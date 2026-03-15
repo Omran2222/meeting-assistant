@@ -34,7 +34,7 @@ DEFAULT_SYSTEM_PROMPT = (
 DEFAULT_CONFIG = {
     "ai_backend": os.getenv("AI_BACKEND", "openai"),
     "openai_api_key": os.getenv("OPENAI_API_KEY", ""),
-    "openai_model": os.getenv("OPENAI_MODEL", "gpt-4.1"),
+    "openai_model": os.getenv("OPENAI_MODEL", "gpt-4o"),
     "ollama_url": os.getenv("OLLAMA_URL", "http://localhost:11434"),
     "ollama_model": os.getenv("OLLAMA_MODEL", "llama3"),
     "stt_backend": os.getenv("STT_BACKEND", "openai_api"),
@@ -43,7 +43,7 @@ DEFAULT_CONFIG = {
     "language": os.getenv("LANGUAGE", "ar"),
     "audio_source": os.getenv("AUDIO_SOURCE", "auto"),
     "chunk_duration": int(os.getenv("CHUNK_DURATION", "7")),
-    "overlay_opacity": 0.85,
+    "overlay_opacity": 1.0,
     "font_size": 13,
     "theme": "dark",
     "system_prompt": DEFAULT_SYSTEM_PROMPT,
@@ -54,8 +54,11 @@ DEFAULT_CONFIG = {
 }
 
 
-def load_config():
-    os.makedirs(os.path.dirname(CONFIG_PATH), exist_ok=True)
+def load_config() -> dict:
+    """
+    Load configuration from disk, merging with defaults for any missing keys.
+    Resets system_prompt if it contains personal data from older versions.
+    """
     if os.path.exists(CONFIG_PATH):
         with open(CONFIG_PATH, "r") as f:
             saved = json.load(f)
@@ -73,7 +76,7 @@ def load_config():
     return config
 
 
-def save_config(config):
-    os.makedirs(os.path.dirname(CONFIG_PATH), exist_ok=True)
+def save_config(config: dict) -> None:
+    """Persist configuration dictionary to JSON file on disk."""
     with open(CONFIG_PATH, "w") as f:
         json.dump(config, f, indent=2, ensure_ascii=False)
