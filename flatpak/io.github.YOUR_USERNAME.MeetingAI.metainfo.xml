@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.YOUR_USERNAME.MeetingAI</id>
+
+  <name>Meeting AI</name>
+  <name xml:lang="ar">مساعد الاجتماعات الذكي</name>
+
+  <summary>AI-powered real-time meeting assistant overlay</summary>
+  <summary xml:lang="ar">مساعد اجتماعات ذكي يعمل في الوقت الفعلي</summary>
+
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+
+  <description>
+    <p>
+      Meeting AI is a transparent overlay assistant that listens to technical
+      conversations and instantly provides concise, on-point answers in Arabic.
+      Designed for software engineers in technical interviews or team meetings.
+    </p>
+    <p xml:lang="ar">
+      Meeting AI هو تطبيق شفاف يعمل كطبقة فوق الشاشة، يستمع للمحادثات التقنية
+      ويقدم إجابات مختصرة ودقيقة باللغة العربية في الوقت الفعلي.
+      مصمم لمهندسي البرمجيات في المقابلات التقنية أو اجتماعات الفريق.
+    </p>
+    <p>Features:</p>
+    <ul>
+      <li>Real-time speech-to-text via OpenAI Whisper</li>
+      <li>AI-powered answers using GPT-4.1 or local Ollama models</li>
+      <li>Transparent, always-on-top overlay — frameless and unobtrusive</li>
+      <li>Full RTL Arabic support</li>
+      <li>Resizable from all edges by dragging</li>
+      <li>Configurable opacity (30–100%)</li>
+      <li>Local-only config storage — no data sent to developer servers</li>
+    </ul>
+  </description>
+
+  <launchable type="desktop-id">io.github.YOUR_USERNAME.MeetingAI.desktop</launchable>
+
+  <url type="homepage">https://github.com/YOUR_USERNAME/meeting-ai</url>
+  <url type="bugtracker">https://github.com/YOUR_USERNAME/meeting-ai/issues</url>
+
+  <developer_name>YOUR_NAME</developer_name>
+
+  <provides>
+    <binary>meeting-ai</binary>
+  </provides>
+
+  <releases>
+    <release version="1.0.0" date="2026-03-15">
+      <description>
+        <p>Initial public release.</p>
+        <p xml:lang="ar">الإصدار العام الأول.</p>
+      </description>
+    </release>
+  </releases>
+
+  <content_rating type="oars-1.1" />
+
+  <categories>
+    <category>Utility</category>
+    <category>Accessibility</category>
+  </categories>
+
+  <keywords>
+    <keyword>meeting</keyword>
+    <keyword>AI</keyword>
+    <keyword>assistant</keyword>
+    <keyword>Arabic</keyword>
+    <keyword>overlay</keyword>
+    <keyword>interview</keyword>
+    <keyword>speech</keyword>
+    <keyword xml:lang="ar">مقابلة</keyword>
+    <keyword xml:lang="ar">ذكاء اصطناعي</keyword>
+    <keyword xml:lang="ar">مساعد</keyword>
+  </keywords>
+
+  <screenshots>
+    <!-- Add screenshots before submitting to Flathub -->
+    <!-- <screenshot type="default">
+      <image>https://raw.githubusercontent.com/YOUR_USERNAME/meeting-ai/main/screenshots/main.png</image>
+    </screenshot> -->
+  </screenshots>
+</component>

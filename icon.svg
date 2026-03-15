@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#2d6ed2;stop-opacity:1"/>
+      <stop offset="100%" style="stop-color:#1a3f7a;stop-opacity:1"/>
+    </linearGradient>
+    <linearGradient id="mic" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" style="stop-color:#ffffff;stop-opacity:1"/>
+      <stop offset="100%" style="stop-color:#c0d8ff;stop-opacity:1"/>
+    </linearGradient>
+    <linearGradient id="wave" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" style="stop-color:#5aaffa;stop-opacity:0.9"/>
+      <stop offset="100%" style="stop-color:#82d0ff;stop-opacity:0.9"/>
+    </linearGradient>
+  </defs>
+  <!-- Rounded square background -->
+  <rect x="32" y="32" width="448" height="448" rx="96" ry="96" fill="url(#bg)"/>
+  <!-- Subtle inner shadow -->
+  <rect x="32" y="32" width="448" height="448" rx="96" ry="96" fill="none" stroke="rgba(255,255,255,0.15)" stroke-width="2"/>
+  
+  <!-- Microphone body -->
+  <rect x="220" y="120" width="72" height="140" rx="36" ry="36" fill="url(#mic)"/>
+  
+  <!-- Microphone arc -->
+  <path d="M 180 240 Q 180 320 256 320 Q 332 320 332 240" 
+        fill="none" stroke="url(#mic)" stroke-width="16" stroke-linecap="round"/>
+  
+  <!-- Microphone stand -->
+  <line x1="256" y1="320" x2="256" y2="370" stroke="url(#mic)" stroke-width="14" stroke-linecap="round"/>
+  <line x1="216" y1="370" x2="296" y2="370" stroke="url(#mic)" stroke-width="14" stroke-linecap="round"/>
+  
+  <!-- AI sparkle / brain dots -->
+  <circle cx="148" cy="180" r="8" fill="url(#wave)" opacity="0.8"/>
+  <circle cx="128" cy="220" r="5" fill="url(#wave)" opacity="0.6"/>
+  <circle cx="155" cy="260" r="6" fill="url(#wave)" opacity="0.7"/>
+  
+  <circle cx="364" cy="180" r="8" fill="url(#wave)" opacity="0.8"/>
+  <circle cx="384" cy="220" r="5" fill="url(#wave)" opacity="0.6"/>
+  <circle cx="357" cy="260" r="6" fill="url(#wave)" opacity="0.7"/>
+  
+  <!-- Sound waves left -->
+  <path d="M 135 185 Q 110 220 135 255" fill="none" stroke="url(#wave)" stroke-width="6" stroke-linecap="round" opacity="0.6"/>
+  <path d="M 115 170 Q 80 220 115 270" fill="none" stroke="url(#wave)" stroke-width="5" stroke-linecap="round" opacity="0.4"/>
+  
+  <!-- Sound waves right -->
+  <path d="M 377 185 Q 402 220 377 255" fill="none" stroke="url(#wave)" stroke-width="6" stroke-linecap="round" opacity="0.6"/>
+  <path d="M 397 170 Q 432 220 397 270" fill="none" stroke="url(#wave)" stroke-width="5" stroke-linecap="round" opacity="0.4"/>
+</svg>

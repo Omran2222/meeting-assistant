@@ -1,0 +1,862 @@
+"""
+Stealth Overlay UI - PyQt5
+Screen-aware, transparent, undetectable overlay for meeting assistance.
+Designed to appear as a native system element over any application (Teams, etc.)
+"""
+import sys
+import html
+import subprocess
+from PyQt5.QtWidgets import (
+    QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
+    QTextEdit, QScrollArea, QPushButton, QFrame, QSizeGrip,
+    QShortcut, QSlider, QGraphicsDropShadowEffect, QDesktopWidget,
+)
+from PyQt5.QtCore import (
+    Qt, QPoint, QTimer, pyqtSignal, QSize, QPropertyAnimation,
+    QEasingCurve, QRect, QEvent,
+)
+from PyQt5.QtGui import (
+    QFont, QColor, QPalette, QIcon, QKeySequence, QPainter,
+    QBrush, QPen, QCursor, QPixmap, QScreen, QFontDatabase,
+)
+
+
+def _screen_info(app=None):
+    """Get screen geometry and compute scale factors."""
+    if app is None:
+        app = QApplication.instance()
+    screen = app.primaryScreen()
+    geo = screen.availableGeometry()
+    dpr = screen.devicePixelRatio()
+    # Reference: 1920x1080 @ 1x
+    base_w, base_h = 1920, 1080
+    sx = geo.width() / base_w
+    sy = geo.height() / base_h
+    scale = min(sx, sy)
+    return {
+        "width": geo.width(), "height": geo.height(),
+        "x": geo.x(), "y": geo.y(),
+        "dpr": dpr, "scale": max(0.55, scale),
+    }
+
+
+def _is_arabic(text):
+    """Return True if text contains significant Arabic characters."""
+    arabic_chars = sum(1 for c in text if '\u0600' <= c <= '\u06FF')
+    return arabic_chars > max(1, len(text) * 0.15)
+
+
+def _apply_text_direction(label, text):
+    """Set RTL or LTR layout direction and alignment on a QLabel based on text."""
+    if _is_arabic(text):
+        label.setLayoutDirection(Qt.RightToLeft)
+        label.setAlignment(Qt.AlignRight | Qt.AlignTop)
+    else:
+        label.setLayoutDirection(Qt.LeftToRight)
+        label.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+
+
+def _format_response_html(text):
+    """Format mixed Arabic/English text as HTML with correct per-line direction."""
+    lines = text.split('\n')
+    parts = []
+    for line in lines:
+        stripped = line.strip()
+        if not stripped:
+            parts.append('<br/>')
+            continue
+        escaped = html.escape(line)
+        ar_count = sum(1 for c in stripped if '\u0600' <= c <= '\u06FF')
+        non_space = [c for c in stripped if not c.isspace()]
+        ratio = ar_count / len(non_space) if non_space else 0
+        if ratio > 0.40:
+            # Arabic-dominant → RTL, right-aligned
+            parts.append(
+                f'<p dir="rtl" style="text-align:right;margin:3px 0;padding:0;'
+                f'unicode-bidi:embed;">'
+                f'{escaped}</p>'
+            )
+        elif ratio > 0.15:
+            # Mixed Arabic/English → RTL base, justified
+            parts.append(
+                f'<p dir="rtl" style="text-align:justify;margin:3px 0;padding:0;'
+                f'unicode-bidi:embed;">'
+                f'{escaped}</p>'
+            )
+        else:
+            # English / code → LTR, left-aligned
+            parts.append(
+                f'<p dir="ltr" style="text-align:left;margin:3px 0;padding:0;'
+                f'unicode-bidi:embed;">'
+                f'{escaped}</p>'
+            )
+    return ''.join(parts)
+
+
+def _s(val, scale):
+    """Scale a pixel value."""
+    return max(1, int(val * scale))
+
+
+class ResponseCard(QFrame):
+    """Single response card with per-line RTL/LTR HTML rendering."""
+
+    def __init__(self, transcript="", response="", scale=1.0, parent=None):
+        super().__init__(parent)
+        self.setObjectName("responseCard")
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(_s(14, scale), _s(10, scale), _s(14, scale), _s(10, scale))
+        layout.setSpacing(_s(4, scale))
+
+        # Transcript label (hidden when empty)
+        self.transcript_label = QLabel()
+        self.transcript_label.setObjectName("transcript")
+        self.transcript_label.setWordWrap(True)
+        self.transcript_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        if transcript:
+            self.transcript_label.setTextFormat(Qt.RichText)
+            self.transcript_label.setText(_format_response_html(transcript))
+        else:
+            self.transcript_label.hide()
+        layout.addWidget(self.transcript_label)
+
+        # AI response — smart per-line direction via HTML
+        self.response_label = QLabel()
+        self.response_label.setObjectName("aiResponse")
+        self.response_label.setWordWrap(True)
+        self.response_label.setTextFormat(Qt.RichText)
+        self.response_label.setTextInteractionFlags(
+            Qt.TextSelectableByMouse | Qt.LinksAccessibleByMouse
+        )
+        self.response_label.setText(_format_response_html(response))
+        layout.addWidget(self.response_label)
+
+
+class OverlayWindow(QWidget):
+    """
+    Stealth overlay window.
+    - Frameless, no taskbar, no Alt+Tab entry
+    - Screen-aware sizing and scaling
+    - Multiple display modes: compact overlay, split-screen, popup
+    - Instant hide/show with hotkeys
+    - Blends with desktop as a system-like widget
+    """
+
+    new_transcript = pyqtSignal(str)
+    new_response = pyqtSignal(str, str)
+    status_update = pyqtSignal(str)
+    model_loading = pyqtSignal(bool)
+    settings_changed = pyqtSignal(dict)
+
+    # Edge resize direction constants
+    _EDGE_CURSORS = {
+        'TL': Qt.SizeFDiagCursor, 'BR': Qt.SizeFDiagCursor,
+        'TR': Qt.SizeBDiagCursor, 'BL': Qt.SizeBDiagCursor,
+        'L':  Qt.SizeHorCursor,  'R':  Qt.SizeHorCursor,
+        'T':  Qt.SizeVerCursor,  'B':  Qt.SizeVerCursor,
+    }
+    _EDGE_MARGIN = 8
+
+    def __init__(self, config):
+        super().__init__()
+        self.config = config
+        self._drag_pos = None
+        self._resize_edge = None
+        self._resize_start_geo = None
+        self._resize_start_pos = None
+        self._cards = []
+        self._is_listening = False
+        self._is_snapped = False
+        self._hidden = False
+        self._compact_mode = False
+        self._minimized_to_corner = False
+        self._normal_geometry = None      # remember geometry before minimize
+        self._screen = _screen_info()
+        self._sc = self._screen["scale"]
+
+        self._setup_window()
+        self._setup_ui()
+        self._setup_shortcuts()
+        self._setup_signals()
+        self._apply_style()
+
+    # ──────────────── Window Setup ────────────────
+
+    def _setup_window(self):
+        flags = (
+            Qt.FramelessWindowHint
+            | Qt.WindowStaysOnTopHint
+            | Qt.Tool                    # hidden from taskbar & Alt+Tab
+            | Qt.X11BypassWindowManagerHint  # bypass WM on X11/XWayland
+        )
+        self.setWindowFlags(flags)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WA_ShowWithoutActivating, True)  # don't steal focus
+        self.setWindowOpacity(max(0.30, self.config.get("overlay_opacity", 0.65)))
+
+        # Set a proper window title and class
+        self.setWindowTitle("Meeting AI")
+        self.setObjectName("meeting_assistant")
+
+        # Scale-aware default size
+        sc = self._sc
+        scr = self._screen
+        w = _s(480, sc)
+        h = _s(620, sc)
+        # Position: right edge, below top bar
+        x = scr["x"] + scr["width"] - w - _s(16, sc)
+        y = scr["y"] + _s(48, sc)
+        self.setGeometry(x, y, w, h)
+        self.setMinimumSize(_s(340, sc), _s(300, sc))
+        self.setMouseTracking(True)
+
+    # ──────────────── UI Layout ────────────────
+
+    def _setup_ui(self):
+        sc = self._sc
+        self.main_layout = QVBoxLayout(self)
+        self.main_layout.setContentsMargins(0, 0, 0, 0)
+        self.main_layout.setSpacing(0)
+
+        self.container = QFrame(self)
+        self.container.setObjectName("container")
+        cl = QVBoxLayout(self.container)
+        cl.setContentsMargins(0, 0, 0, 0)
+        cl.setSpacing(0)
+
+        # ── Title bar (drag area) ──
+        self.title_bar = QFrame()
+        self.title_bar.setObjectName("titleBar")
+        self.title_bar.setFixedHeight(_s(42, sc))
+        tl = QHBoxLayout(self.title_bar)
+        tl.setContentsMargins(_s(14, sc), 0, _s(8, sc), 0)
+
+        self.status_dot = QLabel("●")
+        self.status_dot.setObjectName("statusDot")
+        self.status_dot.setFixedWidth(_s(18, sc))
+        tl.addWidget(self.status_dot)
+
+        self.title_label = QLabel("Meeting AI")
+        self.title_label.setObjectName("titleLabel")
+        tl.addWidget(self.title_label)
+        tl.addStretch()
+
+        for text, name, tip, cb in [
+            ("⚙", "settingsBtn", "الإعدادات", self._open_settings),
+            ("♥", "donateBtn",   "ادعم المشروع", self._open_donate),
+            ("◫", "controlBtn",  "Split", self.toggle_snap),
+            ("─", "controlBtn",  "Minimize", self._minimize_to_corner),
+            ("✕", "closeBtn",    "Close", self.close),
+        ]:
+            btn = QPushButton(text)
+            btn.setObjectName(name)
+            btn.setFixedSize(_s(32, sc), _s(32, sc))
+            btn.setToolTip(tip)
+            btn.clicked.connect(cb)
+            tl.addWidget(btn)
+
+        cl.addWidget(self.title_bar)
+
+        # ── Status bar ──
+        self.status_bar = QFrame()
+        self.status_bar.setObjectName("statusBar")
+        self.status_bar.setFixedHeight(_s(36, sc))
+        sl = QHBoxLayout(self.status_bar)
+        sl.setContentsMargins(_s(14, sc), 0, _s(14, sc), 0)
+
+        self.status_label = QLabel("جاهز")
+        self.status_label.setObjectName("statusLabel")
+        sl.addWidget(self.status_label)
+        sl.addStretch()
+
+        self.listen_btn = QPushButton("▶ ابدأ")
+        self.listen_btn.setObjectName("listenBtn")
+        self.listen_btn.setFixedHeight(_s(30, sc))
+        self.listen_btn.clicked.connect(self._toggle_listening)
+        sl.addWidget(self.listen_btn)
+
+        cl.addWidget(self.status_bar)
+
+        # ── Live transcript ──
+        self.live_label = QLabel("")
+        self.live_label.setObjectName("liveTranscript")
+        self.live_label.setWordWrap(True)
+        self.live_label.setMinimumHeight(_s(32, sc))
+        self.live_label.setMaximumHeight(_s(60, sc))
+        self.live_label.setContentsMargins(_s(14, sc), _s(6, sc), _s(14, sc), _s(6, sc))
+        cl.addWidget(self.live_label)
+
+        # ── Scroll area for responses ──
+        self.scroll_area = QScrollArea()
+        self.scroll_area.setObjectName("scrollArea")
+        self.scroll_area.setWidgetResizable(True)
+        self.scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.scroll_area.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+
+        self.scroll_content = QWidget()
+        self.scroll_content.setObjectName("scrollContent")
+        self.scroll_content.setLayoutDirection(Qt.RightToLeft)  # container starts from right
+        self.scroll_layout = QVBoxLayout(self.scroll_content)
+        self.scroll_layout.setContentsMargins(_s(8, sc), _s(8, sc), _s(8, sc), _s(8, sc))
+        self.scroll_layout.setSpacing(_s(8, sc))
+        self.scroll_layout.addStretch()
+        self.scroll_area.setWidget(self.scroll_content)
+        cl.addWidget(self.scroll_area)
+
+        # ── Bottom bar ──
+        bb = QFrame()
+        bb.setObjectName("bottomBar")
+        bb.setFixedHeight(_s(38, sc))
+        bl = QHBoxLayout(bb)
+        bl.setContentsMargins(_s(14, sc), 0, _s(8, sc), _s(4, sc))
+
+        self.clear_btn = QPushButton("🗑 مسح")
+        self.clear_btn.setObjectName("clearBtn")
+        self.clear_btn.setFixedHeight(_s(28, sc))
+        self.clear_btn.clicked.connect(self.clear_responses)
+        bl.addWidget(self.clear_btn)
+
+        # Position presets
+        self.pos_top_btn = QPushButton("⬆ أعلى")
+        self.pos_top_btn.setObjectName("clearBtn")
+        self.pos_top_btn.setFixedHeight(_s(28, sc))
+        self.pos_top_btn.setToolTip("Move to top center (under camera)")
+        self.pos_top_btn.clicked.connect(lambda: self._move_to_preset("top"))
+        bl.addWidget(self.pos_top_btn)
+
+        self.pos_mid_btn = QPushButton("⬜ وسط")
+        self.pos_mid_btn.setObjectName("clearBtn")
+        self.pos_mid_btn.setFixedHeight(_s(28, sc))
+        self.pos_mid_btn.setToolTip("Move to middle of screen")
+        self.pos_mid_btn.clicked.connect(lambda: self._move_to_preset("middle"))
+        bl.addWidget(self.pos_mid_btn)
+
+        self.pos_right_btn = QPushButton("➡ جانب")
+        self.pos_right_btn.setObjectName("clearBtn")
+        self.pos_right_btn.setFixedHeight(_s(28, sc))
+        self.pos_right_btn.setToolTip("Snap to right side panel")
+        self.pos_right_btn.clicked.connect(lambda: self._move_to_preset("right"))
+        bl.addWidget(self.pos_right_btn)
+
+        bl.addStretch()
+
+        ol = QLabel("◐")
+        ol.setObjectName("opacityIcon")
+        bl.addWidget(ol)
+
+        self.opacity_slider = QSlider(Qt.Horizontal)
+        self.opacity_slider.setObjectName("opacitySlider")
+        self.opacity_slider.setRange(30, 100)  # min 30% — never invisible
+        init_op = max(30, int(self.config.get("overlay_opacity", 0.65) * 100))
+        self.opacity_slider.setValue(init_op)
+        self.opacity_slider.setFixedWidth(_s(120, sc))
+        self.opacity_slider.setFixedHeight(_s(22, sc))
+        self.opacity_slider.setToolTip("الشفافية (30-100%)")
+        self.opacity_slider.valueChanged.connect(self._on_opacity_changed)
+        bl.addWidget(self.opacity_slider)
+
+        self.opacity_label = QLabel(f"{init_op}%")
+        self.opacity_label.setObjectName("opacityLabel")
+        self.opacity_label.setFixedWidth(_s(38, sc))
+        self.opacity_label.setAlignment(Qt.AlignCenter)
+        bl.addWidget(self.opacity_label)
+
+        cl.addWidget(bb)
+        self.main_layout.addWidget(self.container)
+
+    # ──────────────── Keyboard shortcuts ────────────────
+
+    def _setup_shortcuts(self):
+        # Panic hide – single key, instant
+        QShortcut(QKeySequence("Ctrl+Shift+H"), self, self._panic_hide)
+        # Toggle overlay
+        QShortcut(QKeySequence("Ctrl+Shift+M"), self, self.toggle_visibility)
+        # Clear
+        QShortcut(QKeySequence("Ctrl+Shift+C"), self, self.clear_responses)
+        # Split screen
+        QShortcut(QKeySequence("Ctrl+Shift+S"), self, self.toggle_snap)
+        # Quick opacity: nearly invisible / normal
+        QShortcut(QKeySequence("Ctrl+Shift+G"), self, self._ghost_toggle)
+        # Escape also hides
+        QShortcut(QKeySequence("Escape"), self, self._panic_hide)
+
+    def _setup_signals(self):
+        self.new_response.connect(self._add_response_card)
+        self.new_transcript.connect(self._update_live_transcript)
+        self.status_update.connect(self._update_status)
+        self.model_loading.connect(self._on_model_loading)
+
+    # ──────────────── Stylesheet ────────────────
+
+    def _apply_style(self):
+        sc = self._sc
+        fs_title = _s(14, sc)
+        fs_body = _s(14, sc)
+        fs_small = _s(13, sc)
+        fs_resp = _s(15, sc)
+        rad = _s(12, sc)
+        self.setStyleSheet(f"""
+            #container {{
+                background-color: rgba(22, 22, 26, 245);
+                border: 1px solid rgba(65, 65, 80, 160);
+                border-radius: {rad}px;
+            }}
+            #titleBar {{
+                background-color: rgba(30, 30, 38, 250);
+                border-top-left-radius: {rad}px;
+                border-top-right-radius: {rad}px;
+                border-bottom: 1px solid rgba(60, 60, 75, 150);
+            }}
+            #titleLabel {{
+                color: rgba(200, 205, 220, 220);
+                font-size: {fs_title}px;
+                font-weight: bold;
+            }}
+            #statusDot {{
+                color: #555;
+                font-size: {_s(14, sc)}px;
+            }}
+            #controlBtn {{
+                background: transparent;
+                color: rgba(150, 150, 160, 170);
+                border: none;
+                border-radius: {_s(6, sc)}px;
+                font-size: {_s(16, sc)}px;
+            }}
+            #controlBtn:hover {{
+                background-color: rgba(75, 75, 85, 140);
+                color: white;
+            }}
+            #closeBtn {{
+                background: transparent;
+                color: rgba(150, 150, 160, 170);
+                border: none;
+                border-radius: {_s(6, sc)}px;
+                font-size: {_s(16, sc)}px;
+            }}
+            #closeBtn:hover {{
+                background-color: rgba(190, 55, 55, 170);
+                color: white;
+            }}
+            #statusBar {{
+                background-color: rgba(26, 26, 34, 250);
+                border-bottom: 1px solid rgba(50, 50, 65, 130);
+            }}
+            #statusLabel {{
+                color: rgba(130, 130, 145, 190);
+                font-size: {fs_small}px;
+            }}
+            #listenBtn {{
+                background-color: rgba(45, 110, 210, 190);
+                color: white;
+                border: none;
+                border-radius: {_s(6, sc)}px;
+                padding: {_s(4, sc)}px {_s(16, sc)}px;
+                font-size: {fs_small}px;
+                font-weight: bold;
+            }}
+            #listenBtn:hover {{
+                background-color: rgba(55, 130, 235, 210);
+            }}
+            #liveTranscript {{
+                color: rgba(100, 180, 255, 210);
+                font-size: {fs_small}px;
+                font-style: italic;
+                background-color: rgba(25, 35, 55, 180);
+                border-bottom: 1px solid rgba(50, 50, 65, 110);
+            }}
+            #scrollArea {{
+                background: transparent;
+                border: none;
+            }}
+            #scrollContent {{
+                background-color: rgba(22, 22, 26, 255);
+            }}
+            QScrollBar:vertical {{
+                background: rgba(28, 28, 36, 180);
+                width: {_s(10, sc)}px;
+                margin: 2px 0;
+                border-radius: {_s(5, sc)}px;
+            }}
+            QScrollBar::handle:vertical {{
+                background: rgba(100, 110, 145, 200);
+                border-radius: {_s(5, sc)}px;
+                min-height: {_s(30, sc)}px;
+            }}
+            QScrollBar::handle:vertical:hover {{
+                background: rgba(130, 150, 200, 220);
+            }}
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
+                height: 0;
+            }}
+            #responseCard {{
+                background-color: rgba(32, 33, 42, 240);
+                border: 1px solid rgba(55, 55, 70, 160);
+                border-radius: {_s(7, sc)}px;
+            }}
+            #transcript {{
+                color: rgba(160, 162, 180, 210);
+                font-size: {fs_small}px;
+            }}
+            #aiResponse {{
+                color: rgba(225, 228, 240, 245);
+                font-size: {fs_resp}px;
+                line-height: 1.4;
+            }}
+            #bottomBar {{
+                background-color: rgba(24, 24, 32, 250);
+                border-top: 1px solid rgba(50, 50, 65, 110);
+                border-bottom-left-radius: {rad}px;
+                border-bottom-right-radius: {rad}px;
+            }}
+            #clearBtn {{
+                background: transparent;
+                color: rgba(140, 140, 158, 190);
+                border: 1px solid rgba(60, 60, 75, 130);
+                border-radius: {_s(6, sc)}px;
+                padding: {_s(4, sc)}px {_s(12, sc)}px;
+                font-size: {_s(12, sc)}px;
+            }}
+            #clearBtn:hover {{
+                background-color: rgba(60, 60, 75, 160);
+                color: white;
+            }}
+            #opacityIcon {{
+                color: rgba(110, 110, 125, 150);
+                font-size: {fs_small}px;
+            }}
+            #opacitySlider {{
+                background: transparent;
+            }}
+            #opacitySlider::groove:horizontal {{
+                background: rgba(65, 65, 85, 200);
+                height: {_s(6, sc)}px;
+                border-radius: {_s(3, sc)}px;
+            }}
+            #opacitySlider::handle:horizontal {{
+                background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
+                    stop:0 rgba(120,180,255,240), stop:1 rgba(60,120,230,240));
+                width: {_s(18, sc)}px;
+                height: {_s(18, sc)}px;
+                margin: {-_s(6, sc)}px 0;
+                border-radius: {_s(9, sc)}px;
+                border: 1px solid rgba(80,140,210,180);
+            }}
+            #opacitySlider::handle:horizontal:hover {{
+                background: rgba(140,200,255,255);
+            }}
+            #opacityLabel {{
+                color: rgba(160, 175, 200, 220);
+                font-size: {_s(11, sc)}px;
+            }}
+            #settingsBtn {{
+                background: transparent;
+                color: rgba(160, 175, 200, 200);
+                border: none;
+                border-radius: {_s(6, sc)}px;
+                font-size: {_s(16, sc)}px;
+            }}
+            #settingsBtn:hover {{
+                background-color: rgba(75, 75, 100, 160);
+                color: #aad4ff;
+            }}
+            #donateBtn {{
+                background: transparent;
+                color: rgba(230, 130, 160, 210);
+                border: none;
+                border-radius: {_s(6, sc)}px;
+                font-size: {_s(14, sc)}px;
+            }}
+            #donateBtn:hover {{
+                background-color: rgba(100, 40, 60, 140);
+                color: #ff90b0;
+            }}
+        """)
+
+    # ──────────────── Edge detection & resize ────────────────
+
+    def _edge_at(self, pos):
+        """Return edge code ('L','R','T','B','TL','TR','BL','BR') or None."""
+        r = self.rect()
+        m = self._EDGE_MARGIN
+        x, y = pos.x(), pos.y()
+        left   = x < m
+        right  = x > r.width()  - m
+        top    = y < m
+        bottom = y > r.height() - m
+        if top    and left:  return 'TL'
+        if top    and right: return 'TR'
+        if bottom and left:  return 'BL'
+        if bottom and right: return 'BR'
+        if left:   return 'L'
+        if right:  return 'R'
+        if top:    return 'T'
+        if bottom: return 'B'
+        return None
+
+    def _do_resize(self, global_pos):
+        """Apply resize based on active edge and current mouse position."""
+        delta = global_pos - self._resize_start_pos
+        geo   = self._resize_start_geo
+        edge  = self._resize_edge
+        min_w = self.minimumWidth()
+        min_h = self.minimumHeight()
+        x, y, w, h = geo.x(), geo.y(), geo.width(), geo.height()
+        dx, dy = delta.x(), delta.y()
+        if 'R' in edge:
+            w = max(min_w, geo.width()  + dx)
+        if 'B' in edge:
+            h = max(min_h, geo.height() + dy)
+        if 'L' in edge:
+            nw = max(min_w, geo.width()  - dx)
+            x  = geo.x() + geo.width()  - nw
+            w  = nw
+        if 'T' in edge:
+            nh = max(min_h, geo.height() - dy)
+            y  = geo.y() + geo.height() - nh
+            h  = nh
+        self.setGeometry(x, y, w, h)
+
+    # ──────────────── Mouse events (drag + resize) ────────────────
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            edge = self._edge_at(event.pos())
+            if edge:
+                self._resize_edge      = edge
+                self._resize_start_geo = self.geometry()
+                self._resize_start_pos = event.globalPos()
+                event.accept()
+                return
+            if self.title_bar.geometry().contains(event.pos()):
+                self._drag_pos = event.globalPos() - self.frameGeometry().topLeft()
+                event.accept()
+
+    def mouseMoveEvent(self, event):
+        if self._resize_edge and event.buttons() == Qt.LeftButton:
+            self._do_resize(event.globalPos())
+            event.accept()
+            return
+        if self._drag_pos and event.buttons() == Qt.LeftButton:
+            self.move(event.globalPos() - self._drag_pos)
+            self._is_snapped = False
+            event.accept()
+            return
+        # Update cursor shape when hovering near edges (no button held)
+        edge = self._edge_at(event.pos())
+        if edge:
+            self.setCursor(QCursor(self._EDGE_CURSORS.get(edge, Qt.ArrowCursor)))
+        else:
+            self.unsetCursor()
+
+    def mouseReleaseEvent(self, event):
+        self._drag_pos         = None
+        self._resize_edge      = None
+        self._resize_start_geo = None
+        self._resize_start_pos = None
+
+    def mouseDoubleClickEvent(self, event):
+        if self.title_bar.geometry().contains(event.pos()):
+            if self._minimized_to_corner:
+                self._minimize_to_corner()  # restore
+            else:
+                self.toggle_snap()
+
+    # ──────────────── Stealth methods ────────────────
+
+    def _panic_hide(self):
+        """Instant hide — no animation, no trace."""
+        self.hide()
+        self._hidden = True
+
+    def _minimize_to_corner(self):
+        """Shrink window to a tiny indicator in the bottom-right corner."""
+        if self._minimized_to_corner:
+            # Restore to normal size
+            if self._normal_geometry:
+                self.setGeometry(self._normal_geometry)
+            self.container.show()
+            self._minimized_to_corner = False
+        else:
+            # Save current geometry and shrink
+            self._normal_geometry = self.geometry()
+            scr = self._screen
+            sc = self._sc
+            mini_w = _s(180, sc)
+            mini_h = _s(44, sc)
+            x = scr["x"] + scr["width"] - mini_w - _s(10, sc)
+            y = scr["y"] + scr["height"] - mini_h - _s(10, sc)
+            self.setGeometry(x, y, mini_w, mini_h)
+            self._minimized_to_corner = True
+
+    def _move_to_preset(self, preset):
+        """Move/resize window to preset positions."""
+        scr = self._screen
+        sc = self._sc
+        self._is_snapped = False
+        self._minimized_to_corner = False
+        self.container.show()
+
+        if preset == "top":
+            # Top center, under camera — wide and short
+            w = _s(600, sc)
+            h = _s(350, sc)
+            x = scr["x"] + (scr["width"] - w) // 2
+            y = scr["y"] + _s(8, sc)
+            self.setGeometry(x, y, w, h)
+        elif preset == "middle":
+            # Center of screen
+            w = _s(520, sc)
+            h = _s(500, sc)
+            x = scr["x"] + (scr["width"] - w) // 2
+            y = scr["y"] + (scr["height"] - h) // 2
+            self.setGeometry(x, y, w, h)
+        elif preset == "right":
+            # Right side panel
+            panel_w = max(_s(380, sc), scr["width"] // 3)
+            x = scr["x"] + scr["width"] - panel_w
+            self.setGeometry(x, scr["y"], panel_w, scr["height"])
+            self._is_snapped = True
+
+    def _ghost_toggle(self):
+        """Toggle between near-invisible (ghost) and normal opacity."""
+        current = self.windowOpacity()
+        if current > 0.30:
+            # ghost mode: very dim but slider stays at 30% minimum
+            self.setWindowOpacity(0.12)
+            self.opacity_slider.blockSignals(True)
+            self.opacity_slider.setValue(30)
+            self.opacity_label.setText("12%")
+            self.opacity_slider.blockSignals(False)
+        else:
+            val = max(30, int(self.config.get("overlay_opacity", 0.65) * 100))
+            self.setWindowOpacity(val / 100.0)
+            self.opacity_slider.setValue(val)
+
+    def toggle_visibility(self):
+        if self.isVisible():
+            self._panic_hide()
+        else:
+            self._hidden = False
+            self.show()
+            self.raise_()
+
+    def toggle_snap(self):
+        """Toggle split-screen: right third of screen (like a side panel)."""
+        scr = self._screen
+        sc = self._sc
+        if self._is_snapped:
+            w = _s(480, sc)
+            h = _s(620, sc)
+            x = scr["x"] + scr["width"] - w - _s(16, sc)
+            y = scr["y"] + _s(48, sc)
+            self.setGeometry(x, y, w, h)
+            self._is_snapped = False
+        else:
+            # Snap to right ~30% of screen
+            panel_w = max(_s(380, sc), scr["width"] // 3)
+            x = scr["x"] + scr["width"] - panel_w
+            self.setGeometry(x, scr["y"], panel_w, scr["height"])
+            self._is_snapped = True
+
+    # ──────────────── Listening toggle ────────────────
+
+    def _toggle_listening(self):
+        self._is_listening = not self._is_listening
+        if self._is_listening:
+            self.listen_btn.setText("⏸ Pause")
+            self.listen_btn.setStyleSheet(
+                f"background-color:rgba(210,70,55,190);color:white;border:none;"
+                f"border-radius:{_s(6,self._sc)}px;padding:{_s(4,self._sc)}px {_s(16,self._sc)}px;"
+                f"font-size:{_s(13,self._sc)}px;font-weight:bold;"
+            )
+            self.status_dot.setStyleSheet(f"color:#4CAF50;font-size:{_s(14,self._sc)}px;")
+        else:
+            self.listen_btn.setText("▶ Start")
+            self.listen_btn.setStyleSheet("")
+            self.status_dot.setStyleSheet(f"color:#555;font-size:{_s(14,self._sc)}px;")
+
+    @property
+    def is_listening(self):
+        return self._is_listening
+
+    # ──────────────── UI updates ────────────────
+
+    def _add_response_card(self, transcript, response):
+        # transcript is intentionally omitted — AI response contains the refined question+answer
+        card = ResponseCard("", f"💡 {response}", self._sc)
+        self.scroll_layout.insertWidget(self.scroll_layout.count() - 1, card)
+        self._cards.append(card)
+        QTimer.singleShot(80, lambda: self.scroll_area.verticalScrollBar().setValue(
+            self.scroll_area.verticalScrollBar().maximum()
+        ))
+        while len(self._cards) > 50:
+            self._cards.pop(0).deleteLater()
+
+    def _update_live_transcript(self, text):
+        display = text if len(text) <= 100 else "…" + text[-97:]
+        self.live_label.setText(f"🎤 {display}")
+
+    def _update_status(self, text):
+        self.status_label.setText(text)
+
+    def _on_opacity_changed(self, value):
+        """Slot: opacity slider moved — update window opacity + label."""
+        self.setWindowOpacity(value / 100.0)
+        self.opacity_label.setText(f"{value}%")
+        self.config["overlay_opacity"] = round(value / 100.0, 2)
+        try:
+            from config import save_config
+            save_config(self.config)
+        except Exception:
+            pass
+
+    def _on_model_loading(self, loading):
+        if loading:
+            self.status_label.setText("⏳ تحميل النموذج…")
+            self.listen_btn.setEnabled(False)
+        else:
+            self.status_label.setText("✓ جاهز")
+            self.listen_btn.setEnabled(True)
+
+    # ──────────────── Settings & Donate ────────────────
+
+    def _open_settings(self):
+        from settings_dialog import SettingsDialog
+        self.hide()
+        current_flags = self.windowFlags()
+        self.setWindowFlags(current_flags & ~Qt.X11BypassWindowManagerHint)
+        
+        dlg = SettingsDialog(self.config, parent=None)
+        if dlg.exec_() == dlg.Accepted:
+            new_cfg = dlg.get_config()
+            self.config.update(new_cfg)
+            # Apply live settings immediately
+            new_op = max(30, int(new_cfg.get("overlay_opacity", 0.65) * 100))
+            self.opacity_slider.setValue(new_op)
+            self.settings_changed.emit(dict(new_cfg))
+            
+        self.setWindowFlags(current_flags)
+        self.show()
+
+    def _open_donate(self):
+        from settings_dialog import SettingsDialog
+        self.hide()
+        current_flags = self.windowFlags()
+        self.setWindowFlags(current_flags & ~Qt.X11BypassWindowManagerHint)
+        
+        dlg = SettingsDialog(self.config, parent=None)
+        dlg.tabs.setCurrentIndex(4)  # Donation tab
+        if dlg.exec_() == dlg.Accepted:
+            new_cfg = dlg.get_config()
+            self.config.update(new_cfg)
+            self.settings_changed.emit(dict(new_cfg))
+            
+        self.setWindowFlags(current_flags)
+        self.show()
+
+    def clear_responses(self):
+        for card in self._cards:
+            card.deleteLater()
+        self._cards.clear()
+        self.live_label.setText("")

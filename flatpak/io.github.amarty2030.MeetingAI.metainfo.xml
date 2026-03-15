@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.amarty2030.MeetingAI</id>
+  <name>Meeting AI</name>
+  <name xml:lang="ar">مساعد الاجتماعات الذكي</name>
+  <summary>AI-powered real-time meeting assistant overlay</summary>
+  <summary xml:lang="ar">مساعد اجتماعات ذكي يعمل في الوقت الفعلي</summary>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <description>
+    <p>Meeting AI is a transparent overlay assistant that listens to technical conversations and provides concise Arabic answers in real time.</p>
+    <p xml:lang="ar">Meeting AI هو تطبيق شفاف يعمل كطبقة فوق الشاشة، يستمع للمحادثات التقنية ويقدم إجابات عربية مختصرة ودقيقة في الوقت الفعلي.</p>
+    <ul>
+      <li>Real-time speech-to-text via OpenAI Whisper</li>
+      <li>AI-generated answers via GPT or local Ollama models</li>
+      <li>Resizable overlay with Arabic RTL support</li>
+      <li>Local-only configuration storage</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.amarty2030.MeetingAI.desktop</launchable>
+  <url type="homepage">https://github.com/amarty2030/meeting-ai</url>
+  <url type="bugtracker">https://github.com/amarty2030/meeting-ai/issues</url>
+  <developer_name>amarty2030</developer_name>
+  <provides>
+    <binary>meeting-ai</binary>
+  </provides>
+  <releases>
+    <release version="1.0.0" date="2026-03-15">
+      <description>
+        <p>Initial public release.</p>
+        <p xml:lang="ar">الإصدار العام الأول.</p>
+      </description>
+    </release>
+  </releases>
+  <content_rating type="oars-1.1" />
+  <categories>
+    <category>Utility</category>
+    <category>Accessibility</category>
+  </categories>
+  <keywords>
+    <keyword>meeting</keyword>
+    <keyword>AI</keyword>
+    <keyword>assistant</keyword>
+    <keyword>Arabic</keyword>
+    <keyword>overlay</keyword>
+    <keyword xml:lang="ar">مقابلة</keyword>
+    <keyword xml:lang="ar">مساعد</keyword>
+  </keywords>
+</component>

@@ -1,0 +1,75 @@
+"""
+Meeting Assistant Configuration
+Loads from .env file with python-dotenv.
+"""
+import os
+import json
+
+from dotenv import load_dotenv
+
+# Load .env from project root
+_PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
+load_dotenv(os.path.join(_PROJECT_DIR, ".env"))
+
+CONFIG_PATH = os.path.expanduser("~/.config/meeting-assistant/config.json")
+
+DEFAULT_SYSTEM_PROMPT = (
+    "أنت مساعد مقابلات تقنية خبير. مهمتك: استمع للسؤال واجب عنه بدقة واختصار.\n\n"
+    "قواعد صارمة:\n"
+    "1. ركّز على آخر سؤال أو طلب تقني وارد فقط — تجاهل الكلام العام.\n"
+    "2. اكتب ردّك بالعربي — المصطلحات التقنية تُكتب بالتعريب الصوتي.\n"
+    "   أمثلة: API=إيه بي آي، thread=ثريد، deployment=ديبلويمنت، backend=باك إند.\n"
+    "3. الشكل الثابت للرد:\n"
+    "   السؤال: [السؤال بجملة واحدة]\n"
+    "   • [نقطة 1 — مباشرة وتقنية]\n"
+    "   • [نقطة 2]\n"
+    "4. نقطتان كحد أقصى. لا تطوّل أبداً.\n"
+    "5. إذا كان الكلام ضوضاء أو ثرثرة بلا محتوى تقني: أجب بـ SKIP فقط."
+)
+
+DEFAULT_CONFIG = {
+    "ai_backend": os.getenv("AI_BACKEND", "openai"),
+    "openai_api_key": os.getenv("OPENAI_API_KEY", ""),
+    "openai_model": os.getenv("OPENAI_MODEL", "gpt-4.1"),
+    "ollama_url": os.getenv("OLLAMA_URL", "http://localhost:11434"),
+    "ollama_model": os.getenv("OLLAMA_MODEL", "llama3"),
+    "stt_backend": os.getenv("STT_BACKEND", "openai_api"),
+    "whisper_model": os.getenv("WHISPER_MODEL", "large-v3"),
+    "app_language": os.getenv("APP_LANGUAGE", "en"),
+    "language": os.getenv("LANGUAGE", "auto"),
+    "audio_source": os.getenv("AUDIO_SOURCE", "auto"),
+    "chunk_duration": int(os.getenv("CHUNK_DURATION", "7")),
+    "overlay_opacity": 0.65,
+    "font_size": 13,
+    "theme": "dark",
+    "system_prompt": DEFAULT_SYSTEM_PROMPT,
+    "first_run": True,
+    "donation_paypal": "https://paypal.me/YOUR_PAYPAL",
+    "donation_kofi": "https://ko-fi.com/YOUR_KOFI",
+    "donation_iban": "",
+}
+
+
+def load_config():
+    os.makedirs(os.path.dirname(CONFIG_PATH), exist_ok=True)
+    if os.path.exists(CONFIG_PATH):
+        with open(CONFIG_PATH, "r") as f:
+            saved = json.load(f)
+        # Always merge with defaults so new keys are picked up
+        config = {**DEFAULT_CONFIG, **saved}
+        # Never persist old CV-bearing prompts — reset to neutral default if
+        # the saved prompt contains personal data keywords
+        cv_markers = ["وادي طيبة", "Aliens vs Robots", "جامعة طيبة", "سيرة المستخدم"]
+        saved_prompt = config.get("system_prompt", "")
+        if any(marker in saved_prompt for marker in cv_markers):
+            config["system_prompt"] = DEFAULT_SYSTEM_PROMPT
+    else:
+        config = DEFAULT_CONFIG.copy()
+        save_config(config)
+    return config
+
+
+def save_config(config):
+    os.makedirs(os.path.dirname(CONFIG_PATH), exist_ok=True)
+    with open(CONFIG_PATH, "w") as f:
+        json.dump(config, f, indent=2, ensure_ascii=False)

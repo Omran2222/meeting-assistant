@@ -1,0 +1,289 @@
+#!/usr/bin/env python3
+"""
+Notes Widget – Main Entry Point
+"""
+import sys
+import os
+import threading
+import time
+import signal
+import logging
+import ctypes
+import ctypes.util
+
+from PyQt5.QtWidgets import QApplication
+from PyQt5.QtCore import QTimer
+
+from config import load_config, save_config, CONFIG_PATH
+from audio_capture import AudioCapture
+from transcriber import Transcriber
+from ai_analyzer import AIAnalyzer
+from overlay_ui import OverlayWindow
+from settings_dialog import FirstRunDialog
+
+# ──────── Main logger ────────
+LOG_DIR = os.path.expanduser("~/.local/share/meeting-assistant/logs")
+os.makedirs(LOG_DIR, exist_ok=True)
+
+logger = logging.getLogger("main")
+logger.setLevel(logging.DEBUG)
+_fh = logging.FileHandler(os.path.join(LOG_DIR, "main.log"), mode="w", encoding="utf-8")
+_fh.setLevel(logging.DEBUG)
+_fh.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s", datefmt="%H:%M:%S"))
+logger.addHandler(_fh)
+_ch = logging.StreamHandler()
+_ch.setLevel(logging.INFO)
+_ch.setFormatter(logging.Formatter("[MAIN] %(message)s"))
+logger.addHandler(_ch)
+
+
+def _set_process_name(name="notes-widget"):
+    """Set the process name visible in ps/top/htop."""
+    try:
+        libc = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)
+        # PR_SET_NAME = 15
+        libc.prctl(15, name.encode(), 0, 0, 0)
+    except Exception:
+        pass
+    try:
+        # Also set argv[0]
+        import setproctitle
+        setproctitle.setproctitle(name)
+    except ImportError:
+        pass
+
+
+class MeetingAssistant:
+
+    def __init__(self):
+        self.config = load_config()
+        self.audio = None
+        self.transcriber = None
+        self.analyzer = None
+        self.window = None
+        self._running = False
+        self._pipeline_thread = None
+
+    def _check_api_key(self):
+        if self.config.get("ai_backend") == "openai":
+            key = self.config.get("openai_api_key", "")
+            if not key:
+                env_key = os.environ.get("OPENAI_API_KEY", "")
+                if env_key:
+                    self.config["openai_api_key"] = env_key
+                    save_config(self.config)
+                    return True
+                return False
+        return True
+
+    def _init_components(self):
+        logger.info("Initializing components...")
+        logger.info(f"Config: audio_source={self.config.get('audio_source')}, stt_backend={self.config.get('stt_backend')}, ai_backend={self.config.get('ai_backend')}")
+        self.audio = AudioCapture(
+            source=self.config.get("audio_source", "auto"),
+            chunk_duration=self.config.get("chunk_duration", 5),
+        )
+        self.transcriber = Transcriber(self.config)
+        self.analyzer = AIAnalyzer(self.config)
+        logger.info("All components initialized")
+
+    def _load_model_async(self):
+        self.window.model_loading.emit(True)
+
+        def _load():
+            try:
+                self.transcriber.load_model()
+                self.window.status_update.emit("✓ Ready")
+            except Exception as e:
+                self.window.status_update.emit(f"⚠ {str(e)[:50]}")
+            finally:
+                self.window.model_loading.emit(False)
+
+        threading.Thread(target=_load, daemon=True).start()
+
+    def _start_pipeline(self):
+        if self._running:
+            return
+        self._running = True
+        logger.info("Starting audio pipeline...")
+
+        try:
+            self.audio.start()
+            self.window.status_update.emit("🎤 Listening…")
+            logger.info("Audio capture started successfully")
+        except Exception as e:
+            logger.error(f"Audio capture failed: {e}")
+            self.window.status_update.emit(f"⚠ {str(e)[:60]}")
+            self._running = False
+            return
+
+        self.transcriber.start_processing(self.audio.audio_queue)
+        self.analyzer.start_processing(self.transcriber.transcript_queue)
+        self._pipeline_thread = threading.Thread(target=self._poll_responses, daemon=True)
+        self._pipeline_thread.start()
+
+    def _stop_pipeline(self):
+        logger.info("Stopping pipeline...")
+        self._running = False
+        if self.audio:
+            self.audio.stop()
+        if self.transcriber:
+            self.transcriber.stop()
+        if self.analyzer:
+            self.analyzer.stop()
+        if self.window:
+            self.window.status_update.emit("⏸ Paused")
+
+    def _poll_responses(self):
+        while self._running:
+            try:
+                response = self.analyzer.get_response(timeout=0.5)
+                if response:
+                    self.window.new_transcript.emit(response["input"])
+                    self.window.new_response.emit(response["input"], response["response"])
+            except Exception:
+                time.sleep(0.5)
+
+    def _on_listen_toggle(self):
+        if self.window.is_listening:
+            self._start_pipeline()
+        else:
+            self._stop_pipeline()
+
+    def _apply_runtime_config(self, new_config):
+        """Apply settings changes without restarting the application if possible."""
+        from i18n import get_text
+        from PyQt5.QtCore import Qt
+        from PyQt5.QtWidgets import QApplication
+
+        # Find which properties actually changed to avoid massive memory leaks
+        ui_only_keys = {"overlay_opacity", "font_size", "theme", "app_language", "first_run", "donation_paypal", "donation_kofi", "donation_iban"}
+        changed_keys = {k for k, v in new_config.items() if self.config.get(k) != v}
+
+        if not changed_keys:
+            return
+
+        ui_only_change = bool(changed_keys) and changed_keys.issubset(ui_only_keys)
+        
+        was_running = self._running
+        if not ui_only_change and was_running:
+            self._stop_pipeline()
+
+        self.config.update(new_config)
+
+        # Apply layout direction globally
+        app = QApplication.instance()
+        lang = self.config.get("app_language", "en")
+        if app:
+            app.setLayoutDirection(Qt.RightToLeft if lang == "ar" else Qt.LeftToRight)
+
+        # Re-initialize heavy components ONLY if core backend logic changed
+        if not ui_only_change:
+            if self.analyzer:
+                self.analyzer.clear_context()
+            self._init_components()
+            self._load_model_async()
+            if was_running:
+                self._start_pipeline()
+                
+        if self.window:
+            self.window.status_update.emit(get_text("⚙ Settings Applied", lang))
+
+    def run(self):
+        _set_process_name("meeting-assistant")
+
+        app = QApplication(sys.argv)
+        app.setApplicationName("Meeting AI")
+        app.setApplicationDisplayName("Meeting AI")
+        app.setDesktopFileName("meeting-assistant")
+        app.setQuitOnLastWindowClosed(True)
+
+        # Set app icon
+        icon_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icon.svg")
+        if os.path.exists(icon_path):
+            from PyQt5.QtGui import QIcon
+            app.setWindowIcon(QIcon(icon_path))
+
+        # Initial Language Direction
+        lang = self.config.get("app_language", "en")
+        app.setLayoutDirection(Qt.RightToLeft if lang == "ar" else Qt.LeftToRight)
+
+        # First-run: show terms of use overlay
+        if self.config.get("first_run", True):
+            dlg = FirstRunDialog()
+            if dlg.exec_() != dlg.Accepted:
+                return 0
+            self.config["first_run"] = False
+            save_config(self.config)
+
+        if not self._check_api_key():
+            print(f"⚠ No API key. Set OPENAI_API_KEY in .env or use --backend ollama")
+
+        self._init_components()
+
+        self.window = OverlayWindow(self.config)
+        self.window.settings_changed.connect(self._apply_runtime_config)
+
+        # Wire listen button
+        self.window.listen_btn.clicked.disconnect()
+        self.window.listen_btn.clicked.connect(lambda: (
+            self.window._toggle_listening(),
+            self._on_listen_toggle(),
+        ))
+
+        # Wire clear button
+        original_clear = self.window.clear_responses
+        def clear_all():
+            original_clear()
+            if self.analyzer:
+                self.analyzer.clear_context()
+        self.window.clear_btn.clicked.disconnect()
+        self.window.clear_btn.clicked.connect(clear_all)
+
+        self.window.show()
+        self._load_model_async()
+
+        signal.signal(signal.SIGINT, lambda *a: app.quit())
+        timer = QTimer()
+        timer.timeout.connect(lambda: None)
+        timer.start(200)
+
+        exit_code = app.exec_()
+        self._stop_pipeline()
+        return exit_code
+
+
+def main():
+    import argparse
+    parser = argparse.ArgumentParser(description="Notes widget")
+    parser.add_argument("--list-sources", action="store_true")
+    parser.add_argument("--source", type=str)
+    parser.add_argument("--backend", choices=["openai", "ollama"])
+    parser.add_argument("--model", type=str)
+    parser.add_argument("--language", type=str)
+    parser.add_argument("--opacity", type=float)
+    args = parser.parse_args()
+
+    if args.list_sources:
+        ac = AudioCapture()
+        for s in ac.list_sources():
+            m = "◉" if s["is_monitor"] else "○"
+            print(f"  {m} {s['name']}")
+        return 0
+
+    assistant = MeetingAssistant()
+    if args.source:
+        assistant.config["audio_source"] = args.source
+    if args.backend:
+        assistant.config["ai_backend"] = args.backend
+    if args.model:
+        assistant.config["whisper_model"] = args.model
+    if args.language:
+        assistant.config["language"] = args.language
+    if args.opacity:
+        assistant.config["overlay_opacity"] = max(0.3, min(1.0, args.opacity))
+    return assistant.run()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

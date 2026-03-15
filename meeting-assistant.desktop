@@ -1,0 +1,12 @@
+[Desktop Entry]
+Name=Meeting Assistant
+GenericName=AI Meeting Helper
+Comment=Real-time AI-powered meeting assistant — transcribe and analyze audio in real-time
+Exec=/home/amarty2030/meeting-assistant/run.sh
+Icon=meeting-assistant
+Type=Application
+Terminal=false
+Categories=AudioVideo;Audio;Utility;
+StartupNotify=true
+StartupWMClass=notes-widget
+Keywords=meeting;assistant;AI;transcribe;audio;whisper;
