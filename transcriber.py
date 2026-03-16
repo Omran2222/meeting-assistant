@@ -33,8 +33,10 @@ class Transcriber:
     def __init__(self, config):
         self.config = config
         self.stt_backend = config.get("stt_backend", "openai_api")
+        # For bilingual ar/en meetings, don't force a language —
+        # let Whisper auto-detect per chunk for best accuracy
         self.language = config.get("language", "auto")
-        if self.language == "auto":
+        if self.language in ("auto", "ar+en", "bilingual"):
             self.language = None
         self.model = None
         self.transcript_queue = queue.Queue()
@@ -63,7 +65,8 @@ class Transcriber:
         self._loaded.set()
 
     def _load_local_model(self):
-        """Load local faster-whisper model (heavy, CPU-intensive)."""
+        """Load local faster-whisper model. Warns if system is low-resource."""
+        logger.warning("⚠ Local Whisper model uses heavy CPU/RAM. Consider using openai_api backend for cloud processing.")
         from faster_whisper import WhisperModel
         import importlib
 
@@ -117,11 +120,13 @@ class Transcriber:
                 "response_format": "json",
                 "temperature": 0.0,
                 "prompt": (
-                    "مقابلة عمل تقنية. الكلام بالعربي بلهجات مختلفة (مصرية، سعودية، خليجية، شامية، مغربية) "
-                    "أو إنجليزي أو مزيج بينهما. "
+                    "اجتماع أو مقابلة عمل. الكلام بالعربي بلهجات مختلفة "
+                    "(مصرية، سعودية، خليجية، شامية، مغربية) "
+                    "أو إنجليزي أو مزيج بينهما (code-switching). "
                     "يتضمن مصطلحات تقنية: API, thread, deployment, backend, frontend, "
                     "framework, database, algorithm, design pattern, microservices, "
-                    "Docker, Kubernetes, CI/CD, REST, GraphQL, React, Python, Java. "
+                    "Docker, Kubernetes, CI/CD, REST, GraphQL, React, Python, Java, "
+                    "sprint, standup, blocker, pull request, code review, deadline. "
                     "اكتب كل ما يقال بدقة تامة كما يُنطق — لا تختصر ولا تحذف ولا تصحح اللهجة."
                 ),
             }

@@ -392,22 +392,25 @@ class SettingsDialog(QDialog):
         self.stt_combo = QComboBox()
         self.stt_combo.addItems(["openai_api", "local"])
         self.stt_combo.setCurrentText(self.config.get("stt_backend", "openai_api"))
-        fl2.addRow(get_text("Provider:", self.config.get("app_language", "en")), self.stt_combo)
+        fl2.addRow(get_text("STT Backend:", lang), self.stt_combo)
 
-        self.whisper_model_edit = QLineEdit(self.config.get("whisper_model", "large-v3"))
-        self.whisper_model_edit.setPlaceholderText("tiny / base / small / medium / large-v3")
-        fl2.addRow(get_text("Whisper Model (Local):", self.config.get("app_language", "en")), self.whisper_model_edit)
+        self.whisper_model_edit = QLineEdit(self.config.get("whisper_model", "small"))
+        self.whisper_model_edit.setPlaceholderText("tiny / base / small / medium")
+        fl2.addRow(get_text("Whisper Model (Local):", lang), self.whisper_model_edit)
 
         self.lang_combo = QComboBox()
-        langs = [(get_text("auto — Auto", self.config.get("app_language", "en")), "auto"), (get_text("ar — Arabic", self.config.get("app_language", "en")), "ar"),
-                 (get_text("en — English", self.config.get("app_language", "en")), "en"), (get_text("ar+en — Mixed", self.config.get("app_language", "en")), "auto")]
+        langs = [
+            (get_text("auto — Auto-detect", lang), "auto"),
+            (get_text("ar — Arabic", lang), "ar"),
+            (get_text("en — English", lang), "en"),
+        ]
         for label, val in langs:
             self.lang_combo.addItem(label, val)
         cur_lang = self.config.get("language", "auto")
         idx = next((i for i in range(self.lang_combo.count())
                     if self.lang_combo.itemData(i) == cur_lang), 0)
         self.lang_combo.setCurrentIndex(idx)
-        fl2.addRow(get_text("Input Language:", self.config.get("app_language", "en")), self.lang_combo)
+        fl2.addRow(get_text("Input Language:", lang), self.lang_combo)
 
         layout.addWidget(g2)
         layout.addStretch()

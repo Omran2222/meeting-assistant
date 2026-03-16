@@ -13,6 +13,7 @@ import logging
 import ctypes
 import ctypes.util
 import fcntl
+import atexit
 
 from PyQt5.QtWidgets import QApplication
 from PyQt5.QtCore import QTimer, Qt
@@ -44,24 +45,59 @@ LOCK_PATH = os.path.expanduser("~/.local/share/phantomear/.lock")
 _lock_file = None
 
 
+def _is_pid_alive(pid: int) -> bool:
+    """Check if a process with the given PID is still running."""
+    try:
+        os.kill(pid, 0)
+        return True
+    except (OSError, ProcessLookupError):
+        return False
+
+
 def _acquire_single_instance() -> bool:
     """
     Acquire an exclusive file lock to enforce single-instance execution.
-    Returns True if this is the only running instance, False otherwise.
-    Uses fcntl.flock which auto-releases on process exit.
+    If a stale lock exists (dead PID), reclaims it automatically.
     """
     global _lock_file
     os.makedirs(os.path.dirname(LOCK_PATH), exist_ok=True)
+
+    # Check for stale lock from a crashed process
+    if os.path.exists(LOCK_PATH):
+        try:
+            with open(LOCK_PATH, "r") as f:
+                old_pid = int(f.read().strip())
+            if not _is_pid_alive(old_pid):
+                logger.info(f"Removing stale lock from dead PID {old_pid}")
+                os.remove(LOCK_PATH)
+        except (ValueError, OSError):
+            os.remove(LOCK_PATH)
+
     try:
         _lock_file = open(LOCK_PATH, "w")
         fcntl.flock(_lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         _lock_file.write(str(os.getpid()))
         _lock_file.flush()
+        atexit.register(_release_lock)
         logger.info(f"Single-instance lock acquired (PID {os.getpid()})")
         return True
     except (OSError, IOError):
         logger.warning("Another instance is already running — exiting.")
         return False
+
+
+def _release_lock():
+    """Release the single-instance lock file."""
+    global _lock_file
+    try:
+        if _lock_file:
+            fcntl.flock(_lock_file.fileno(), fcntl.LOCK_UN)
+            _lock_file.close()
+            _lock_file = None
+        if os.path.exists(LOCK_PATH):
+            os.remove(LOCK_PATH)
+    except Exception:
+        pass
 
 
 def _set_process_name(name="system-helper"):
@@ -306,12 +342,14 @@ class PhantomEar:
         self._load_model_async()
 
         signal.signal(signal.SIGINT, lambda *a: app.quit())
+        signal.signal(signal.SIGTERM, lambda *a: app.quit())
         timer = QTimer()
         timer.timeout.connect(lambda: None)
         timer.start(200)
 
         exit_code = app.exec_()
         self._stop_pipeline()
+        _release_lock()
         return exit_code
 
 

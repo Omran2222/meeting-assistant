@@ -147,10 +147,12 @@ class AudioCapture:
         # Strategy 1: PipeWire monitor source (captures ALL desktop audio)
         monitors = [s for s in pw_sources if s["is_monitor"]]
         if monitors:
-            # Prefer RUNNING monitor
+            # Prefer RUNNING monitor, but IDLE/SUSPENDED monitors still work
             running = [m for m in monitors if m["state"] == "RUNNING"]
             best_monitor = running[0] if running else monitors[0]
             logger.info(f"Found monitor source: {best_monitor['name']} (state={best_monitor['state']})")
+            if best_monitor["state"] != "RUNNING":
+                logger.info("Monitor is IDLE/SUSPENDED — this is normal when no audio is playing, it will activate automatically")
 
             # Set it as default so sounddevice can see it
             self._set_pw_default_source(best_monitor["name"])
