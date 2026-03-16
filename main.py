@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
-Meeting AI — Main Entry Point
-Orchestrates audio capture, transcription, AI analysis, and overlay UI.
+PhantomEar — Stealth Meeting AI Assistant
+Captures audio, transcribes speech, generates AI answers in a ghost overlay.
+Undetectable. Arabic + English. Real-time.
 """
 import sys
 import os
@@ -23,11 +24,11 @@ from ai_analyzer import AIAnalyzer
 from overlay_ui import OverlayWindow
 from settings_dialog import FirstRunDialog
 
-# ──────── Main logger ────────
-LOG_DIR = os.path.expanduser("~/.local/share/meeting-assistant/logs")
+# ──────── Logger (stealth path) ────────
+LOG_DIR = os.path.expanduser("~/.local/share/phantomear/logs")
 os.makedirs(LOG_DIR, exist_ok=True)
 
-logger = logging.getLogger("main")
+logger = logging.getLogger("phantomear")
 logger.setLevel(logging.DEBUG)
 _fh = logging.FileHandler(os.path.join(LOG_DIR, "main.log"), mode="w", encoding="utf-8")
 _fh.setLevel(logging.DEBUG)
@@ -35,11 +36,11 @@ _fh.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(mess
 logger.addHandler(_fh)
 _ch = logging.StreamHandler()
 _ch.setLevel(logging.INFO)
-_ch.setFormatter(logging.Formatter("[MAIN] %(message)s"))
+_ch.setFormatter(logging.Formatter("[PE] %(message)s"))
 logger.addHandler(_ch)
 
 # ──────── Single Instance Lock ────────
-LOCK_PATH = os.path.expanduser("~/.local/share/meeting-assistant/.lock")
+LOCK_PATH = os.path.expanduser("~/.local/share/phantomear/.lock")
 _lock_file = None
 
 
@@ -63,27 +64,25 @@ def _acquire_single_instance() -> bool:
         return False
 
 
-def _set_process_name(name="meeting-assistant"):
-    """Set the process name visible in ps/top/htop."""
+def _set_process_name(name="system-helper"):
+    """Set process name to a generic system name for stealth."""
     try:
         libc = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)
-        # PR_SET_NAME = 15
         libc.prctl(15, name.encode(), 0, 0, 0)
     except Exception:
         pass
     try:
-        # Also set argv[0]
         import setproctitle
         setproctitle.setproctitle(name)
     except ImportError:
         pass
 
 
-class MeetingAssistant:
+class PhantomEar:
     """
-    Main application controller.
+    PhantomEar — Main application controller.
     Owns and orchestrates all components: AudioCapture, Transcriber, AIAnalyzer, OverlayWindow.
-    Manages the audio→transcription→AI pipeline lifecycle.
+    Manages the audio→transcription→AI pipeline lifecycle with maximum stealth.
     """
 
     def __init__(self) -> None:
@@ -241,22 +240,24 @@ class MeetingAssistant:
         """
         Main application entry point.
         Creates QApplication, enforces single-instance, initializes all components,
-        and starts the Qt event loop.
+        and starts the Qt event loop with stealth configuration.
 
         Returns:
             Exit code (0 = success).
         """
-        _set_process_name("meeting-assistant")
+        # Disguise process name for stealth
+        disguise = "system-helper" if self.config.get("process_disguise", True) else "phantomear"
+        _set_process_name(disguise)
 
-        # Enforce single instance — prevent duplicate overlay windows
         if not _acquire_single_instance():
-            print("⚠ Meeting AI is already running. Exiting.")
+            print("⚠ PhantomEar is already running. Exiting.")
             return 1
 
         app = QApplication(sys.argv)
-        app.setApplicationName("Meeting AI")
-        app.setApplicationDisplayName("Meeting AI")
-        app.setDesktopFileName("meeting-assistant")
+        # Stealth: generic app name to avoid detection in window lists
+        app.setApplicationName("System Service")
+        app.setApplicationDisplayName("PhantomEar")
+        app.setDesktopFileName("phantomear")
         app.setQuitOnLastWindowClosed(True)
 
         # Set app icon
@@ -316,13 +317,14 @@ class MeetingAssistant:
 
 def main():
     import argparse
-    parser = argparse.ArgumentParser(description="Notes widget")
+    parser = argparse.ArgumentParser(description="PhantomEar — Stealth Meeting AI")
     parser.add_argument("--list-sources", action="store_true")
     parser.add_argument("--source", type=str)
-    parser.add_argument("--backend", choices=["openai", "ollama"])
+    parser.add_argument("--backend", choices=["openai", "gemini", "ollama"])
     parser.add_argument("--model", type=str)
     parser.add_argument("--language", type=str)
     parser.add_argument("--opacity", type=float)
+    parser.add_argument("--stealth", action="store_true", default=True, help="Enable full stealth mode")
     args = parser.parse_args()
 
     if args.list_sources:
@@ -332,7 +334,7 @@ def main():
             print(f"  {m} {s['name']}")
         return 0
 
-    assistant = MeetingAssistant()
+    assistant = PhantomEar()
     if args.source:
         assistant.config["audio_source"] = args.source
     if args.backend:
@@ -342,7 +344,7 @@ def main():
     if args.language:
         assistant.config["language"] = args.language
     if args.opacity:
-        assistant.config["overlay_opacity"] = max(0.8, min(1.0, args.opacity))
+        assistant.config["overlay_opacity"] = max(0.80, min(1.0, args.opacity))
     return assistant.run()
 
 

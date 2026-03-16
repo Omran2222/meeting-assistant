@@ -1,11 +1,11 @@
-app-id: io.github.amarty2030.MeetingAI
+app-id: io.github.amarty2030.PhantomEar
 runtime: org.freedesktop.Platform
 runtime-version: '23.08'
 sdk: org.freedesktop.Sdk
 sdk-extensions:
   - org.freedesktop.Sdk.Extension.python311
 
-command: meeting-ai
+command: phantomear
 
 finish-args:
   - --share=ipc
@@ -16,8 +16,8 @@ finish-args:
   - --socket=pulseaudio
   - --system-talk-name=org.freedesktop.portal.Desktop
   - --talk-name=org.freedesktop.portal.Desktop
-  - --filesystem=xdg-config/meeting-assistant:create
-  - --filesystem=xdg-data/meeting-assistant:create
+  - --filesystem=xdg-config/phantomear:create
+  - --filesystem=xdg-data/phantomear:create
   - --filesystem=host:ro
 
 build-options:

@@ -1,6 +1,6 @@
 """
-Settings Dialog — Meeting AI
-Tabbed configuration dialog saved locally to ~/.config/meeting-assistant/config.json
+PhantomEar — Settings Dialog
+Tabbed configuration dialog saved locally to ~/.config/phantomear/config.json
 """
 import subprocess
 from PyQt5.QtWidgets import (
@@ -20,6 +20,7 @@ from i18n import get_text, is_rtl
 
 def _btn(text, color="#2d6ed2", hover="#3782eb", min_w=120, parent=None):
     """Create a styled QPushButton with custom colors and minimum width."""
+    b = QPushButton(text, parent)
     b.setMinimumWidth(min_w)
     b.setStyleSheet(f"""
         QPushButton {{
@@ -40,6 +41,7 @@ def _btn(text, color="#2d6ed2", hover="#3782eb", min_w=120, parent=None):
 
 def _section(title: str, lang: str = "en") -> QLabel:
     """Create a styled section header QLabel with proper RTL/LTR alignment."""
+    lbl = QLabel(get_text(title, lang))
     lbl.setStyleSheet(
         "color:#8ab4f8;font-size:12px;font-weight:bold;"
         "border-bottom:1px solid #3a3a4a;padding-bottom:4px;margin-top:8px;"
@@ -144,11 +146,11 @@ QCheckBox::indicator:checked { background: #4a90e2; border-color: #4a90e2; }
 """
 
 TERMS_TEXT = """
-سياسة الاستخدام وإخلاء المسؤولية
+سياسة الاستخدام وإخلاء المسؤولية — PhantomEar (فانتوم إير)
 ──────────────────────────────────
 
 ١. الغرض من التطبيق
-هذا التطبيق ("Meeting AI") أداة تقنية مساعدة تهدف إلى مساعدة المستخدم على فهم وتنظيم المحتوى التقني الوارد أثناء الاجتماعات.
+هذا التطبيق ("PhantomEar") أداة تقنية مساعدة تهدف إلى مساعدة المستخدم على فهم وتنظيم المحتوى التقني الوارد أثناء الاجتماعات.
 
 ٢. مسؤولية المستخدم
 يتحمّل المستخدم وحده المسؤولية الكاملة — القانونية والأخلاقية والمهنية — عن أي طريقة يستخدم بها هذا التطبيق. يشمل ذلك على سبيل المثال لا الحصر:
@@ -164,7 +166,7 @@ TERMS_TEXT = """
   • أي ضياع لبيانات، أو خسارة مالية، أو ضرر قانوني.
 
 ٤. الخصوصية والبيانات
-  • لا يُرسَل أي صوت أو نص إلى خوادم المطوّر. جميع البيانات تذهب مباشرةً إلى مزوّد الذكاء الاصطناعي الذي يختاره المستخدم (OpenAI / Ollama).
+  • لا يُرسَل أي صوت أو نص إلى خوادم المطوّر. جميع البيانات تذهب مباشرةً إلى مزوّد الذكاء الاصطناعي الذي يختاره المستخدم (OpenAI / Gemini / Ollama).
   • مفاتيح API تُحفظ محلياً فقط على جهاز المستخدم.
 
 ٥. ترخيص الاستخدام الشخصي
@@ -180,8 +182,9 @@ TERMS_TEXT = """
 class SettingsDialog(QDialog):
     def __init__(self, config: dict, parent=None):
         """Initialize SettingsDialog with a working copy of the configuration."""
-        self.config = config.copy()  # work on a copy; save only on Apply
-        self.setWindowTitle(get_text("Settings — Meeting AI", self.config.get("app_language", "en")))
+        super().__init__(parent)
+        self.config = config.copy()
+        self.setWindowTitle(get_text("Settings — PhantomEar", self.config.get("app_language", "en")))
         self.setWindowFlags(self.windowFlags() & ~Qt.WindowContextHelpButtonHint)
         self.setMinimumWidth(560)
         self.setMinimumHeight(540)
@@ -193,6 +196,7 @@ class SettingsDialog(QDialog):
 
     def _build_ui(self) -> None:
         """Construct the main dialog layout with tabbed settings pages."""
+        root = QVBoxLayout(self)
         root.setContentsMargins(16, 16, 16, 16)
         root.setSpacing(12)
 
@@ -212,6 +216,7 @@ class SettingsDialog(QDialog):
         self.tabs.addTab(self._tab_keys(),        get_text("🔑 Keys", self.config.get("app_language", "en")))
         self.tabs.addTab(self._tab_model(),       get_text("🤖 Model", self.config.get("app_language", "en")))
         self.tabs.addTab(self._tab_appearance(),  get_text("🎨 Appearance", self.config.get("app_language", "en")))
+        self.tabs.addTab(self._tab_stealth(),     get_text("👻 Stealth", self.config.get("app_language", "en")))
         self.tabs.addTab(self._tab_prompt(),      get_text("📝 Prompt", self.config.get("app_language", "en")))
         self.tabs.addTab(self._tab_donation(),    get_text("❤️ Donate", self.config.get("app_language", "en")))
         self.tabs.addTab(self._tab_terms(),       get_text("⚖️ Terms", self.config.get("app_language", "en")))
@@ -501,10 +506,67 @@ class SettingsDialog(QDialog):
         from config import DEFAULT_SYSTEM_PROMPT
         self.prompt_edit.setPlainText(DEFAULT_SYSTEM_PROMPT)
 
+    # ──── Tab: Stealth ────
+
+    def _tab_stealth(self) -> QWidget:
+        """Build the Stealth tab with advanced undetectable mode options."""
+        w = QWidget()
+        layout = QVBoxLayout(w)
+        layout.setContentsMargins(18, 18, 18, 18)
+        layout.setSpacing(14)
+
+        lang = self.config.get("app_language", "en")
+
+        g = QGroupBox(get_text("👻 Stealth", lang))
+        g.setLayoutDirection(Qt.RightToLeft if is_rtl(lang) else Qt.LeftToRight)
+        fl = QFormLayout(g)
+        fl.setSpacing(12)
+
+        # Process Disguise
+        self.process_disguise_cb = QCheckBox(get_text("Hide from task managers and screen recorders", lang))
+        self.process_disguise_cb.setChecked(self.config.get("process_disguise", True))
+        fl.addRow(get_text("Process Disguise:", lang), self.process_disguise_cb)
+
+        # Screen Share Evasion
+        self.screen_share_cb = QCheckBox(get_text("Auto-hide when screen sharing is detected", lang))
+        self.screen_share_cb.setChecked(self.config.get("screen_share_evasion", True))
+        fl.addRow(get_text("Screen Share Evasion:", lang), self.screen_share_cb)
+
+        # Anti-Screenshot
+        self.anti_screenshot_cb = QCheckBox(get_text("Exclude overlay from screenshots", lang))
+        self.anti_screenshot_cb.setChecked(self.config.get("anti_screenshot", True))
+        fl.addRow(get_text("Anti-Screenshot:", lang), self.anti_screenshot_cb)
+
+        layout.addWidget(g)
+
+        # Shortcuts reference
+        shortcuts_text = (
+            "⌨️ Keyboard Shortcuts:\n"
+            "━━━━━━━━━━━━━━━━━━━━━\n"
+            "Ctrl+Shift+H / Q  →  Panic Hide (instant)\n"
+            "Ctrl+Shift+M       →  Toggle Visibility\n"
+            "Ctrl+Shift+G       →  Ghost Mode (50% opacity)\n"
+            "Ctrl+Shift+T       →  Click-Through Mode\n"
+            "Ctrl+Shift+S       →  Split Screen\n"
+            "Ctrl+Shift+C       →  Clear All\n"
+            "Escape             →  Hide"
+        )
+        info = QLabel(shortcuts_text)
+        info.setStyleSheet(
+            "color:#9090aa;font-size:12px;font-family:monospace;"
+            "background:#1a1a22;padding:12px;border-radius:8px;"
+        )
+        info.setWordWrap(True)
+        layout.addWidget(info)
+
+        layout.addStretch()
+        return w
+
     # ──── Tab 5: Donation ────
 
     def _tab_donation(self) -> QWidget:
         """Build the Donation tab with PayPal, Ko-fi, and IBAN support links."""
+        w = QWidget()
         layout = QVBoxLayout(w)
         layout.setContentsMargins(18, 16, 18, 16)
         layout.setSpacing(14)
@@ -635,12 +697,17 @@ class SettingsDialog(QDialog):
         self.config["donation_kofi"] = self.kofi_edit.text().strip()
         self.config["donation_iban"] = self.iban_edit.text().strip()
         self.config["first_run"] = not self.agree_check.isChecked()
+        # Stealth settings
+        self.config["process_disguise"] = self.process_disguise_cb.isChecked()
+        self.config["screen_share_evasion"] = self.screen_share_cb.isChecked()
+        self.config["anti_screenshot"] = self.anti_screenshot_cb.isChecked()
 
         save_config(self.config)
         self.accept()
 
     def get_config(self) -> dict:
         """Return the current (possibly modified) configuration dictionary."""
+        return self.config
 
 
 # ─────────────────────────── first-run dialog ───────────────────────────
@@ -651,7 +718,7 @@ class FirstRunDialog(QDialog):
     def __init__(self, config: dict = None, parent=None):
         super().__init__(parent)
         self.config = config or {"app_language": "en"}
-        self.setWindowTitle(get_text("Welcome — Meeting AI", self.config.get("app_language", "en")))
+        self.setWindowTitle(get_text("Welcome — PhantomEar", self.config.get("app_language", "en")))
         self.setWindowFlags(self.windowFlags() & ~Qt.WindowContextHelpButtonHint)
         self.setMinimumWidth(500)
         self.setMinimumHeight(420)
@@ -665,7 +732,7 @@ class FirstRunDialog(QDialog):
         lay.setContentsMargins(24, 20, 24, 20)
         lay.setSpacing(14)
 
-        title = QLabel("🎙️  Meeting AI")
+        title = QLabel("👻  PhantomEar")
         title.setAlignment(Qt.AlignCenter)
         title.setStyleSheet("font-size:22px;font-weight:bold;color:#e8eaf6;")
         lay.addWidget(title)

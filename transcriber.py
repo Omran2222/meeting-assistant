@@ -1,5 +1,5 @@
 """
-Real-time Speech-to-Text Transcription Module
+PhantomEar — Real-time Speech-to-Text Transcription Module
 Cloud-first: uses OpenAI Whisper API (near-zero local resources).
 Falls back to local faster-whisper if configured.
 """
@@ -13,7 +13,7 @@ import wave
 import os
 
 # Logger setup
-LOG_DIR = os.path.expanduser("~/.local/share/meeting-assistant/logs")
+LOG_DIR = os.path.expanduser("~/.local/share/phantomear/logs")
 os.makedirs(LOG_DIR, exist_ok=True)
 
 logger = logging.getLogger("transcriber")

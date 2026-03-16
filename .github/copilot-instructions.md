@@ -1,18 +1,28 @@
-# GitHub Copilot Instructions — Meeting AI
+# GitHub Copilot Instructions — PhantomEar
 
 ## 1. Project Overview
 
-Meeting AI is a **real-time desktop overlay assistant** for technical interviews. It captures desktop/microphone audio, transcribes speech via OpenAI Whisper (cloud API or local `faster-whisper`), classifies intent, and generates concise AI-powered answers displayed in a transparent PyQt5 overlay.
+PhantomEar (فانتوم إير) is a **stealth real-time desktop overlay AI assistant** for meetings and technical interviews. It captures desktop/microphone audio, transcribes speech via OpenAI Whisper (cloud API or local `faster-whisper`), classifies intent, and generates concise AI-powered answers displayed in an undetectable transparent PyQt5 overlay.
 
 - **Language:** Python 3.11+
-- **UI Framework:** PyQt5 (frameless overlay with `X11BypassWindowManagerHint`)
+- **UI Framework:** PyQt5 (frameless stealth overlay with `X11BypassWindowManagerHint`)
 - **AI Backends:** OpenAI API (`gpt-4o`), Google Gemini (`gemini-2.0-flash`), or local Ollama (`llama3`)
 - **STT Backends:** OpenAI Whisper API (cloud) or `faster-whisper` (local)
 - **Audio:** PipeWire/PulseAudio via `sounddevice` + `pactl`
 - **Packaging:** Flatpak for Flathub / Bazzite Bazaar
-- **Config:** `~/.config/meeting-assistant/config.json`
-- **Logs:** `~/.local/share/meeting-assistant/logs/`
-- **Session History:** `~/.local/share/meeting-assistant/sessions/`
+- **Config:** `~/.config/phantomear/config.json`
+- **Logs:** `~/.local/share/phantomear/logs/`
+- **Session History:** `~/.local/share/phantomear/sessions/`
+
+### Stealth Features
+- **Process Disguise:** Process name set to "system-helper" in ps/top/htop
+- **Anti-Screenshot:** X11 property to exclude from screen captures
+- **Screen Share Evasion:** Auto-hides when screen sharing/recording detected
+- **Click-Through Mode:** Ctrl+Shift+T toggles mouse passthrough
+- **Ghost Mode:** Ctrl+Shift+G sets 50% opacity for near-invisibility
+- **Panic Key:** Ctrl+Shift+H/Q or Escape for instant hide
+- **WM Class Disguise:** Window class set to generic "system_widget"
+- **No Taskbar Entry:** Qt.Tool flag hides from Alt+Tab and taskbar
 
 ## 2. Architecture & Module Map
 
@@ -126,24 +136,24 @@ Devices may run at 48kHz; Whisper needs 16kHz. Linear interpolation resampling i
 ## 7. Configuration (`config.py`)
 
 - Defaults from environment variables (`.env`) merged with `DEFAULT_CONFIG`
-- Saved to `~/.config/meeting-assistant/config.json`
+- Saved to `~/.config/phantomear/config.json`
 - `load_config()` merges saved config with defaults (new keys auto-added)
 - `save_config()` writes JSON with `ensure_ascii=False` for Arabic support
 
 ## 8. Single-Instance Mechanism
 
-The app uses `fcntl.flock()` on a lock file (`/tmp/meeting-assistant.lock`) to prevent duplicate instances. The lock auto-releases when the process dies — no stale PID files. The global `_lock_file` handle must remain open for the lock's lifetime.
+The app uses `fcntl.flock()` on a lock file (`~/.local/share/phantomear/.lock`) to prevent duplicate instances. The lock auto-releases when the process dies — no stale PID files. The global `_lock_file` handle must remain open for the lock's lifetime.
 
 ```python
 # In main.py — called once in run()
 if not _acquire_single_instance():
-    print("⚠ Meeting AI is already running.")
+    print("⚠ PhantomEar is already running.")
     return 1
 ```
 
 ## 9. Session History (`session_history.py`)
 
-Sessions are auto-saved as JSON in `~/.local/share/meeting-assistant/sessions/`. Each session file contains all Q&A pairs from a single app run.
+Sessions are auto-saved as JSON in `~/.local/share/phantomear/sessions/`. Each session file contains all Q&A pairs from a single app run.
 
 - `SessionHistory.add_entry(transcript, response)` — append and auto-save
 - `SessionHistory.list_sessions()` — list all saved sessions (newest first)
@@ -164,7 +174,7 @@ In `_apply_runtime_config()`, only recreate heavy AI/audio pipelines when backen
 
 ## 11. Flatpak Packaging
 
-- App ID: `io.github.amarty2030.MeetingAI`
+- App ID: `io.github.amarty2030.PhantomEar`
 - Runtime: `org.freedesktop.Platform//23.08` + Python 3.11 SDK extension
 - All Python deps installed from pre-downloaded wheels (offline build)
 - Permissions: Wayland + X11 fallback, PulseAudio, network, config/data dirs
@@ -174,7 +184,7 @@ In `_apply_runtime_config()`, only recreate heavy AI/audio pipelines when backen
 
 | File | Purpose |
 |------|---------|
-| `main.py` | Entry point, `MeetingAssistant` class, single-instance lock, pipeline orchestration |
+| `main.py` | Entry point, `PhantomEar` class, single-instance lock, pipeline orchestration |
 | `config.py` | Config load/save, defaults, system prompt |
 | `audio_capture.py` | `AudioCapture` — PipeWire source detection + sounddevice streaming |
 | `transcriber.py` | `Transcriber` — Whisper API or local faster-whisper, Arabic dialect prompts |

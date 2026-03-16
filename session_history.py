@@ -1,7 +1,7 @@
 """
-Session History Manager — Meeting AI
+PhantomEar — Session History Manager
 Saves and loads session transcripts/responses to local JSON files.
-Each session is stored as a timestamped JSON file in ~/.local/share/meeting-assistant/sessions/.
+Each session is stored as a timestamped JSON file in ~/.local/share/phantomear/sessions/.
 """
 import os
 import json
@@ -10,10 +10,10 @@ import logging
 from typing import List, Dict, Optional
 
 # ──────── Constants ────────
-SESSIONS_DIR: str = os.path.expanduser("~/.local/share/meeting-assistant/sessions")
+SESSIONS_DIR: str = os.path.expanduser("~/.local/share/phantomear/sessions")
 
 # ──────── Logger ────────
-LOG_DIR: str = os.path.expanduser("~/.local/share/meeting-assistant/logs")
+LOG_DIR: str = os.path.expanduser("~/.local/share/phantomear/logs")
 os.makedirs(LOG_DIR, exist_ok=True)
 
 logger = logging.getLogger("session_history")

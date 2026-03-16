@@ -1,6 +1,7 @@
 """
-AI-Powered Question Analyzer and Response Generator
-Supports OpenAI API and Ollama for local inference.
+PhantomEar — AI-Powered Question Analyzer and Response Generator
+Two-stage pipeline: classify intent → generate answer.
+Supports OpenAI API, Google Gemini, and Ollama for local inference.
 """
 import threading
 import queue
@@ -10,7 +11,7 @@ import logging
 import os
 
 # Logger setup
-LOG_DIR = os.path.expanduser("~/.local/share/meeting-assistant/logs")
+LOG_DIR = os.path.expanduser("~/.local/share/phantomear/logs")
 os.makedirs(LOG_DIR, exist_ok=True)
 
 logger = logging.getLogger("ai_analyzer")

@@ -1,15 +1,15 @@
 [Desktop Entry]
-Name=Meeting AI
-Name[ar]=مساعد الاجتماعات الذكي
-GenericName=AI Meeting Helper
-GenericName[ar]=مساعد الاجتماعات
-Comment=Real-time AI-powered meeting assistant — transcribe and analyze audio in real-time
-Comment[ar]=مساعد اجتماعات ذكي يعمل في الوقت الفعلي
-Exec=meeting-assistant
-Icon=meeting-assistant
+Name=PhantomEar
+Name[ar]=فانتوم إير
+GenericName=Stealth Meeting AI
+GenericName[ar]=مساعد الاجتماعات الشبح
+Comment=Real-time AI-powered stealth meeting assistant — undetectable overlay with Arabic/English support
+Comment[ar]=مساعد اجتماعات ذكي يعمل في الوقت الفعلي — غير قابل للكشف مع دعم العربية والإنجليزية
+Exec=phantomear
+Icon=phantomear
 Type=Application
 Terminal=false
 Categories=AudioVideo;Audio;Utility;
 StartupNotify=false
-StartupWMClass=meeting_assistant
-Keywords=meeting;assistant;AI;transcribe;audio;whisper;interview;مقابلة;مساعد;
+StartupWMClass=system_widget
+Keywords=meeting;assistant;AI;transcribe;audio;whisper;interview;stealth;phantom;مقابلة;مساعد;

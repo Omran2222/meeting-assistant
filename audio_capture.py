@@ -1,5 +1,5 @@
 """
-Desktop Audio Capture Module
+PhantomEar — Desktop Audio Capture Module
 Smart audio capture with PipeWire/PulseAudio — auto-detects monitor sources,
 microphones, and application streams. Full logging for diagnostics.
 """
@@ -13,7 +13,7 @@ import time
 import os
 
 # ──────── Logger setup ────────
-LOG_DIR = os.path.expanduser("~/.local/share/meeting-assistant/logs")
+LOG_DIR = os.path.expanduser("~/.local/share/phantomear/logs")
 os.makedirs(LOG_DIR, exist_ok=True)
 
 logger = logging.getLogger("audio_capture")

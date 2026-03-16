@@ -1,16 +1,16 @@
 [Desktop Entry]
 Type=Application
-Version=1.5
-Name=Meeting AI
-Name[ar]=مساعد الاجتماعات الذكي
-GenericName=Meeting Assistant
-GenericName[ar]=مساعد الاجتماعات
-Comment=AI-powered real-time meeting overlay assistant
-Comment[ar]=مساعد اجتماعات ذكي يعمل في الوقت الفعلي
-Exec=meeting-ai
-Icon=io.github.amarty2030.MeetingAI
+Version=2.0
+Name=PhantomEar
+Name[ar]=فانتوم إير
+GenericName=Stealth Meeting AI
+GenericName[ar]=مساعد الاجتماعات الشبح
+Comment=Real-time AI-powered stealth meeting assistant — undetectable overlay
+Comment[ar]=مساعد اجتماعات ذكي يعمل في الوقت الفعلي — غير قابل للكشف
+Exec=phantomear
+Icon=io.github.amarty2030.PhantomEar
 Terminal=false
 Categories=Utility;Accessibility;
-Keywords=meeting;AI;assistant;overlay;interview;Arabic;مقابلة;مساعد;
-StartupWMClass=meeting_assistant
+Keywords=meeting;AI;assistant;overlay;interview;stealth;phantom;Arabic;مقابلة;مساعد;
+StartupWMClass=system_widget
 StartupNotify=false

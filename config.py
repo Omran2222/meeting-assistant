@@ -1,6 +1,7 @@
 """
-Meeting Assistant Configuration
+PhantomEar — Configuration
 Loads from .env file with python-dotenv.
+Stealth meeting AI assistant config management.
 """
 import os
 import json
@@ -11,7 +12,12 @@ from dotenv import load_dotenv
 _PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
 load_dotenv(os.path.join(_PROJECT_DIR, ".env"))
 
-CONFIG_PATH = os.path.expanduser("~/.config/meeting-assistant/config.json")
+# Config & data paths — use "phantomear" for stealth branding
+CONFIG_DIR = os.path.expanduser("~/.config/phantomear")
+CONFIG_PATH = os.path.join(CONFIG_DIR, "config.json")
+
+# Legacy path for migration
+_LEGACY_CONFIG_PATH = os.path.expanduser("~/.config/meeting-assistant/config.json")
 
 DEFAULT_SYSTEM_PROMPT = (
     "أنت مساعد مقابلات تقنية خبير. مهمتك: استمع للسؤال واجب عنه بدقة ووضوح.\n\n"
@@ -50,6 +56,10 @@ DEFAULT_CONFIG = {
     "theme": "dark",
     "system_prompt": DEFAULT_SYSTEM_PROMPT,
     "first_run": True,
+    "stealth_mode": True,
+    "process_disguise": True,
+    "screen_share_evasion": True,
+    "anti_screenshot": True,
     "donation_paypal": "https://paypal.me/omran2222",
     "donation_kofi": "https://ko-fi.com/YOUR_KOFI",
     "donation_iban": "",
@@ -59,15 +69,20 @@ DEFAULT_CONFIG = {
 def load_config() -> dict:
     """
     Load configuration from disk, merging with defaults for any missing keys.
+    Migrates from legacy meeting-assistant config path if present.
     Resets system_prompt if it contains personal data from older versions.
     """
+    os.makedirs(CONFIG_DIR, exist_ok=True)
+
+    # Migrate from legacy path if new config doesn't exist yet
+    if not os.path.exists(CONFIG_PATH) and os.path.exists(_LEGACY_CONFIG_PATH):
+        import shutil
+        shutil.copy2(_LEGACY_CONFIG_PATH, CONFIG_PATH)
+
     if os.path.exists(CONFIG_PATH):
         with open(CONFIG_PATH, "r") as f:
             saved = json.load(f)
-        # Always merge with defaults so new keys are picked up
         config = {**DEFAULT_CONFIG, **saved}
-        # Never persist old CV-bearing prompts — reset to neutral default if
-        # the saved prompt contains personal data keywords
         cv_markers = ["وادي طيبة", "Aliens vs Robots", "جامعة طيبة", "سيرة المستخدم"]
         saved_prompt = config.get("system_prompt", "")
         if any(marker in saved_prompt for marker in cv_markers):
@@ -80,5 +95,6 @@ def load_config() -> dict:
 
 def save_config(config: dict) -> None:
     """Persist configuration dictionary to JSON file on disk."""
+    os.makedirs(CONFIG_DIR, exist_ok=True)
     with open(CONFIG_PATH, "w") as f:
         json.dump(config, f, indent=2, ensure_ascii=False)

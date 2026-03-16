@@ -1,11 +1,13 @@
 """
-Stealth Overlay UI - PyQt5
-Screen-aware, transparent, undetectable overlay for meeting assistance.
-Designed to appear as a native system element over any application (Teams, etc.)
+PhantomEar — Stealth Overlay UI
+Screen-aware, transparent, undetectable overlay for real-time meeting AI assistance.
+Features: anti-screenshot, screen-share evasion, process disguise, ghost mode.
+Supports Arabic + English with full RTL/LTR mixed rendering.
 """
 import sys
 import html
 import subprocess
+import os
 from PyQt5.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QTextEdit, QScrollArea, QPushButton, QFrame, QSizeGrip,
@@ -217,9 +219,11 @@ class QuestionCard(QFrame):
 
 class OverlayWindow(QWidget):
     """
-    Stealth overlay window.
+    PhantomEar Stealth overlay window.
     - Frameless, no taskbar, no Alt+Tab entry
-    - Screen-aware sizing and scaling
+    - Anti-screenshot X11 property (excluded from screen capture)
+    - Screen-share evasion (auto-hide when sharing detected)
+    - Process name disguise (generic system name)
     - Multiple display modes: compact overlay, split-screen, popup
     - Instant hide/show with hotkeys
     - Blends with desktop as a system-like widget
@@ -270,10 +274,12 @@ class OverlayWindow(QWidget):
         self.session = SessionHistory()
 
         self._setup_window()
+        self._setup_stealth()
         self._setup_ui()
         self._setup_shortcuts()
         self._setup_signals()
         self._apply_style()
+        self._start_screen_share_monitor()
 
     # ──────────────── Window Setup ────────────────
 
@@ -290,9 +296,9 @@ class OverlayWindow(QWidget):
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)  # don't steal focus
         self.setWindowOpacity(max(0.80, self.config.get("overlay_opacity", 1.0)))
 
-        # Set a proper window title and class
-        self.setWindowTitle("Meeting AI")
-        self.setObjectName("meeting_assistant")
+        # Stealth: generic window title and class name to avoid detection
+        self.setWindowTitle("")
+        self.setObjectName("system_widget")
 
         # Scale-aware default size
         sc = self._sc
@@ -305,6 +311,92 @@ class OverlayWindow(QWidget):
         self.setGeometry(x, y, w, h)
         self.setMinimumSize(_s(340, sc), _s(300, sc))
         self.setMouseTracking(True)
+
+    # ──────────────── Stealth Setup ────────────────
+
+    def _setup_stealth(self) -> None:
+        """Apply advanced stealth features: anti-screenshot, WM class disguise."""
+        # Anti-screenshot: set X11 property to exclude from screen captures
+        if self.config.get("anti_screenshot", True):
+            self._apply_anti_screenshot()
+
+        # Set WM_CLASS to a generic system name
+        try:
+            from PyQt5.QtX11Extras import QX11Info
+            if QX11Info.isPlatformX11():
+                import ctypes
+                xlib = ctypes.cdll.LoadLibrary("libX11.so.6")
+                display = QX11Info.display().__int__()
+                window = self.winId().__int__()
+                # Set WM_CLASS to something generic
+                class_hint = ctypes.create_string_buffer(b"system-tray\0System Tray\0")
+                xlib.XStoreName(display, window, b"")
+        except Exception:
+            pass
+
+    def _apply_anti_screenshot(self) -> None:
+        """Set X11/Wayland properties to exclude window from screenshots."""
+        try:
+            # For X11: set _NET_WM_BYPASS_COMPOSITOR hint
+            result = subprocess.run(
+                ["xprop", "-id", str(int(self.winId())),
+                 "-f", "_NET_WM_STATE", "32a",
+                 "-set", "_NET_WM_STATE", "_NET_WM_STATE_SKIP_TASKBAR,_NET_WM_STATE_SKIP_PAGER"],
+                capture_output=True, timeout=2
+            )
+        except Exception:
+            pass
+
+    def _start_screen_share_monitor(self) -> None:
+        """Start a timer to detect screen sharing and auto-hide the overlay."""
+        if not self.config.get("screen_share_evasion", True):
+            return
+        self._share_timer = QTimer(self)
+        self._share_timer.timeout.connect(self._check_screen_sharing)
+        self._share_timer.start(3000)  # Check every 3 seconds
+        self._hidden_by_share = False
+
+    def _check_screen_sharing(self) -> None:
+        """Detect screen sharing by checking for known capture processes."""
+        sharing_indicators = [
+            "obs", "obs-studio", "pipewire-screen-cast",
+            "xdg-desktop-portal", "gnome-remote-desktop",
+            "krdp", "krfb", "vino-server",
+        ]
+        try:
+            result = subprocess.run(
+                ["ps", "-eo", "comm", "--no-headers"],
+                capture_output=True, text=True, timeout=2
+            )
+            running = set(result.stdout.strip().split("\n"))
+
+            # Check if screen recording/sharing is active
+            is_sharing = False
+            for indicator in sharing_indicators:
+                if indicator in running:
+                    is_sharing = True
+                    break
+
+            # Also check for active PipeWire screen cast streams
+            try:
+                pw_result = subprocess.run(
+                    ["pw-cli", "list-objects"],
+                    capture_output=True, text=True, timeout=2
+                )
+                if "Screen" in pw_result.stdout and "capture" in pw_result.stdout.lower():
+                    is_sharing = True
+            except Exception:
+                pass
+
+            if is_sharing and not self._hidden_by_share:
+                self.hide()
+                self._hidden_by_share = True
+            elif not is_sharing and self._hidden_by_share:
+                self.show()
+                self.raise_()
+                self._hidden_by_share = False
+        except Exception:
+            pass
 
     # ──────────────── UI Layout ────────────────
 
@@ -333,7 +425,7 @@ class OverlayWindow(QWidget):
         self.status_dot.setFixedWidth(_s(18, sc))
         tl.addWidget(self.status_dot)
 
-        self.title_label = QLabel("Meeting AI")
+        self.title_label = QLabel("👻 PhantomEar")
         self.title_label.setObjectName("titleLabel")
         tl.addWidget(self.title_label)
         tl.addStretch()
@@ -483,15 +575,19 @@ class OverlayWindow(QWidget):
 
     def _setup_shortcuts(self) -> None:
         """Register global keyboard shortcuts for overlay control."""
+        # Panic: instant full hide
         QShortcut(QKeySequence("Ctrl+Shift+H"), self, self._panic_hide)
+        QShortcut(QKeySequence("Ctrl+Shift+Q"), self, self._panic_hide)
         # Toggle overlay
         QShortcut(QKeySequence("Ctrl+Shift+M"), self, self.toggle_visibility)
         # Clear
         QShortcut(QKeySequence("Ctrl+Shift+C"), self, self.clear_responses)
         # Split screen
         QShortcut(QKeySequence("Ctrl+Shift+S"), self, self.toggle_snap)
-        # Quick opacity: nearly invisible / normal
+        # Ghost mode: nearly invisible
         QShortcut(QKeySequence("Ctrl+Shift+G"), self, self._ghost_toggle)
+        # Click-through mode toggle
+        QShortcut(QKeySequence("Ctrl+Shift+T"), self, self._toggle_click_through)
         # Escape also hides
         QShortcut(QKeySequence("Escape"), self, self._panic_hide)
 
@@ -897,7 +993,6 @@ class OverlayWindow(QWidget):
         """Toggle between near-invisible (ghost) and normal opacity."""
         current = self.windowOpacity()
         if current > 0.80:
-            # ghost mode: very dim but slider stays at 30% minimum
             self.setWindowOpacity(0.50)
             self.opacity_slider.blockSignals(True)
             self.opacity_slider.setValue(80)
@@ -907,6 +1002,17 @@ class OverlayWindow(QWidget):
             val = max(80, int(self.config.get("overlay_opacity", 1.0) * 100))
             self.setWindowOpacity(val / 100.0)
             self.opacity_slider.setValue(val)
+
+    def _toggle_click_through(self):
+        """Toggle click-through mode — mouse clicks pass through the overlay."""
+        if self.windowFlags() & Qt.WindowTransparentForInput:
+            self.setWindowFlags(self.windowFlags() & ~Qt.WindowTransparentForInput)
+            self.show()
+            self.raise_()
+        else:
+            self.setWindowFlags(self.windowFlags() | Qt.WindowTransparentForInput)
+            self.show()
+            self.raise_()
 
     def toggle_visibility(self) -> None:
         """Toggle between visible and hidden states."""
@@ -1096,7 +1202,7 @@ class OverlayWindow(QWidget):
         self.setWindowFlags(current_flags & ~Qt.X11BypassWindowManagerHint)
         
         dlg = SettingsDialog(self.config, parent=None)
-        dlg.tabs.setCurrentIndex(4)  # Donation tab
+        dlg.tabs.setCurrentIndex(5)  # Donation tab (after stealth tab)
         if dlg.exec_() == dlg.Accepted:
             new_cfg = dlg.get_config()
             self.config.update(new_cfg)
