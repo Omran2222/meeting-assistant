@@ -24,6 +24,11 @@ from PyQt5.QtGui import (
 )
 
 
+def _is_wayland() -> bool:
+    """Detect if the current session is Wayland (not X11/XWayland)."""
+    return os.environ.get("XDG_SESSION_TYPE", "").lower() == "wayland"
+
+
 def _screen_info(app=None):
     """Get screen geometry and compute scale factors."""
     if app is None:
@@ -289,8 +294,11 @@ class OverlayWindow(QWidget):
             Qt.FramelessWindowHint
             | Qt.WindowStaysOnTopHint
             | Qt.Tool                    # hidden from taskbar & Alt+Tab
-            | Qt.X11BypassWindowManagerHint  # bypass WM on X11/XWayland
         )
+        # X11BypassWindowManagerHint only works on X11; on Wayland it's ignored
+        # and can cause issues with some compositors
+        if not _is_wayland():
+            flags |= Qt.X11BypassWindowManagerHint
         self.setWindowFlags(flags)
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)  # don't steal focus
@@ -316,32 +324,37 @@ class OverlayWindow(QWidget):
 
     def _setup_stealth(self) -> None:
         """Apply advanced stealth features: anti-screenshot, WM class disguise."""
-        # Anti-screenshot: set X11 property to exclude from screen captures
         if self.config.get("anti_screenshot", True):
             self._apply_anti_screenshot()
 
-        # Set WM_CLASS to a generic system name
-        try:
-            from PyQt5.QtX11Extras import QX11Info
-            if QX11Info.isPlatformX11():
-                import ctypes
-                xlib = ctypes.cdll.LoadLibrary("libX11.so.6")
-                display = QX11Info.display().__int__()
-                window = self.winId().__int__()
-                # Set WM_CLASS to something generic
-                class_hint = ctypes.create_string_buffer(b"system-tray\0System Tray\0")
-                xlib.XStoreName(display, window, b"")
-        except Exception:
-            pass
+        # X11-only: set WM_CLASS to a generic system name
+        if not _is_wayland():
+            try:
+                from PyQt5.QtX11Extras import QX11Info
+                if QX11Info.isPlatformX11():
+                    import ctypes
+                    xlib = ctypes.cdll.LoadLibrary("libX11.so.6")
+                    display = QX11Info.display().__int__()
+                    window = self.winId().__int__()
+                    class_hint = ctypes.create_string_buffer(b"system-tray\0System Tray\0")
+                    xlib.XStoreName(display, window, b"")
+            except Exception:
+                pass
 
     def _apply_anti_screenshot(self) -> None:
-        """Set X11/Wayland properties to exclude window from screenshots."""
+        """Set platform-appropriate properties to reduce visibility in screenshots."""
+        if _is_wayland():
+            # Wayland: best we can do is ensure Tool flag (already set) hides
+            # from overview/alt-tab. For GNOME, also set WM class hint.
+            self.setProperty("_q_waylandShellIntegration", "layer-shell")
+            return
+        # X11: set skip-taskbar/skip-pager atoms
         try:
-            # For X11: set _NET_WM_BYPASS_COMPOSITOR hint
-            result = subprocess.run(
+            subprocess.run(
                 ["xprop", "-id", str(int(self.winId())),
                  "-f", "_NET_WM_STATE", "32a",
-                 "-set", "_NET_WM_STATE", "_NET_WM_STATE_SKIP_TASKBAR,_NET_WM_STATE_SKIP_PAGER"],
+                 "-set", "_NET_WM_STATE",
+                 "_NET_WM_STATE_SKIP_TASKBAR,_NET_WM_STATE_SKIP_PAGER"],
                 capture_output=True, timeout=2
             )
         except Exception:
@@ -360,9 +373,12 @@ class OverlayWindow(QWidget):
         """Detect screen sharing by checking for known capture processes."""
         sharing_indicators = [
             "obs", "obs-studio", "pipewire-screen-cast",
-            "xdg-desktop-portal", "gnome-remote-desktop",
+            "gnome-remote-desktop",
             "krdp", "krfb", "vino-server",
         ]
+        # xdg-desktop-portal is always running on Wayland; only flag it on X11
+        if not _is_wayland():
+            sharing_indicators.append("xdg-desktop-portal")
         try:
             result = subprocess.run(
                 ["ps", "-eo", "comm", "--no-headers"],
@@ -1175,12 +1191,13 @@ class OverlayWindow(QWidget):
     def _open_settings(self) -> None:
         """
         Open the settings dialog safely.
-        Temporarily removes X11BypassWindowManagerHint to prevent X11 deadlocks.
+        On X11, temporarily removes X11BypassWindowManagerHint to prevent deadlocks.
         """
         from settings_dialog import SettingsDialog
         self.hide()
         current_flags = self.windowFlags()
-        self.setWindowFlags(current_flags & ~Qt.X11BypassWindowManagerHint)
+        if not _is_wayland():
+            self.setWindowFlags(current_flags & ~Qt.X11BypassWindowManagerHint)
         
         dlg = SettingsDialog(self.config, parent=None)
         if dlg.exec_() == dlg.Accepted:
@@ -1199,7 +1216,8 @@ class OverlayWindow(QWidget):
         from settings_dialog import SettingsDialog
         self.hide()
         current_flags = self.windowFlags()
-        self.setWindowFlags(current_flags & ~Qt.X11BypassWindowManagerHint)
+        if not _is_wayland():
+            self.setWindowFlags(current_flags & ~Qt.X11BypassWindowManagerHint)
         
         dlg = SettingsDialog(self.config, parent=None)
         dlg.tabs.setCurrentIndex(5)  # Donation tab (after stealth tab)
