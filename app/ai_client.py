@@ -16,7 +16,10 @@ if not API_KEY:
 
 OPENAI_CHAT_URL = "https://api.openai.com/v1/chat/completions"
 
-HEADERS = {"Authorization": f"Bearer {API_KEY}", "Content-Type": "application/json"}
+# Build safe headers; only include Authorization when a key exists
+HEADERS = {"Content-Type": "application/json"}
+if API_KEY:
+    HEADERS["Authorization"] = f"Bearer {API_KEY}"
 
 SYSTEM_PROMPT = (
     "أنت مساعد ذكي مخصص لتحليل نصوص التفريغ الصوتي المكتوبة باللغة العربية. "
@@ -63,11 +66,17 @@ def analyze_transcript(path: Path) -> str:
         "temperature": 0.2,
     }
 
+    # Ensure API key is configured
+    if not API_KEY:
+        return "مفتاح OpenAI غير معرف. ضع OPENAI_API_KEY في ملف .env أو كمتغير بيئة."
+
     try:
         r = requests.post(OPENAI_CHAT_URL, headers=HEADERS, json=payload, timeout=60)
         if r.status_code == 200:
             j = r.json()
             return j["choices"][0]["message"]["content"].strip()
+        elif r.status_code in (401, 403):
+            return f"خطأ مصادقة OpenAI ({r.status_code}). تحقق من مفتاح API الخاص بك."
         else:
             return f"حدث خطأ في واجهة OpenAI: {r.status_code} — {r.text}"
     except Exception as e:
@@ -91,11 +100,17 @@ def ask_question(path: Path, question: str) -> str:
         "max_tokens": 400,
         "temperature": 0.2,
     }
+    # Ensure API key is configured
+    if not API_KEY:
+        return "مفتاح OpenAI غير معرف. ضع OPENAI_API_KEY في ملف .env أو كمتغير بيئة."
+
     try:
         r = requests.post(OPENAI_CHAT_URL, headers=HEADERS, json=payload, timeout=60)
         if r.status_code == 200:
             j = r.json()
             return j["choices"][0]["message"]["content"].strip()
+        elif r.status_code in (401, 403):
+            return f"خطأ مصادقة OpenAI ({r.status_code}). تحقق من مفتاح API الخاص بك."
         else:
             return f"حدث خطأ في واجهة OpenAI: {r.status_code} — {r.text}"
     except Exception as e:

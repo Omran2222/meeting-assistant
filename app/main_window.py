@@ -9,7 +9,7 @@ from pathlib import Path
 import threading
 from app import ai_client
 
-TRANSCRIPT_PATH = Path(os.environ.get("TRANSCRIPT_FILE", "/home/amarty2030/meeting-assistant/meeting_transcribe.txt"))
+TRANSCRIPT_PATH = Path(os.environ.get("TRANSCRIPT_FILE", str(Path(__file__).resolve().parent.parent / "transcripts" / "transcript.txt")))
 SCRIPT_PATH = Path(__file__).resolve().parent.parent / "meeting_transcribe.py"
 CONFIG_PATH = Path.home() / ".config" / "meeting-assistant"
 CONFIG_PATH.mkdir(parents=True, exist_ok=True)
@@ -193,6 +193,13 @@ class MainWindow(Gtk.Window):
         btn_analyze.set_always_show_image(True)
         btn_analyze.connect("clicked", self.on_analyze)
         toolbar.pack_start(btn_analyze, False, False, 0)
+        # Disable analyze if OpenAI API key is not configured
+        try:
+            if not ai_client.API_KEY:
+                btn_analyze.set_sensitive(False)
+                btn_analyze.set_tooltip_text("مفتاح OpenAI غير معرف. ضع OPENAI_API_KEY في .env أو كمتغير بيئة.")
+        except Exception:
+            pass
 
         # Spacer
         toolbar.pack_start(Gtk.Box(), True, True, 0)
@@ -268,6 +275,14 @@ class MainWindow(Gtk.Window):
         btn_send.set_image(Gtk.Image.new_from_icon_name("mail-send", Gtk.IconSize.BUTTON))
         btn_send.set_always_show_image(True)
         btn_send.connect("clicked", self.on_send_question)
+        # Disable chat input if OpenAI API key is missing
+        try:
+            if not ai_client.API_KEY:
+                self.entry.set_sensitive(False)
+                btn_send.set_sensitive(False)
+                self.entry.set_placeholder_text("المحادثة تتطلب مفتاح OpenAI في .env")
+        except Exception:
+            pass
         entry_box.pack_start(self.entry, True, True, 0)
         entry_box.pack_start(btn_send, False, False, 0)
         right_box.pack_start(entry_box, False, False, 0)
