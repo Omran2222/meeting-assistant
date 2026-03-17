@@ -12,9 +12,7 @@ from datetime import datetime
 from pathlib import Path
 import json
 import re
-from dotenv import load_dotenv
-
-load_dotenv()
+from app import config
 
 # ---------------------------------------------------------------------------
 # Config
@@ -24,16 +22,16 @@ SEG_SEC = int(os.environ.get("SEG_SEC", "2"))  # أقل طلبات = أقل حم
 OUT_DIR = Path(os.environ.get("OUT_DIR", str(BASE_DIR / "transcripts")))
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 # Use the exact transcript path requested by the user (default: repo-local transcripts)
-OUT_FILE = Path(os.environ.get("TRANSCRIPT_FILE", str(BASE_DIR / "transcripts" / "transcript.txt")))
+OUT_FILE = Path(os.environ.get("TRANSCRIPT_FILE", str(config.TRANSCRIPT_FILE)))
 OUT_FILE.parent.mkdir(parents=True, exist_ok=True)
 
 # اختر: "api" (افتراضي للأجهزة الضعيفة) أو "local" (يحتاج موارد أكبر)
-BACKEND = os.environ.get("TRANSCRIBE_BACKEND", "api").lower()
+BACKEND = os.environ.get("TRANSCRIBE_BACKEND", str(config.TRANSCRIBE_BACKEND)).lower()
 
 # ---------------------------------------------------------------------------
 # OpenAI API (default)
 # ---------------------------------------------------------------------------
-API_KEY = os.environ.get("OPENAI_API_KEY", "").strip()
+API_KEY = config.OPENAI_API_KEY
 if BACKEND == "api" and not API_KEY:
     print("ERROR: OPENAI_API_KEY is not set. Add it to .env or export it.")
     sys.exit(1)

@@ -1,25 +1,9 @@
-import os
-from pathlib import Path
 import json
 import requests
-from dotenv import load_dotenv
-
-# Load .env automatically so the GUI works without extra shell setup
-load_dotenv()
-
-API_KEY = os.environ.get("OPENAI_API_KEY", "").strip()
-CHAT_MODEL = os.environ.get("TRANSCRIPT_CHAT_MODEL", "gpt-4o-mini")
-
-if not API_KEY:
-    # allow the GUI to handle missing key
-    pass
+from pathlib import Path
+from app import config
 
 OPENAI_CHAT_URL = "https://api.openai.com/v1/chat/completions"
-
-# Build safe headers; only include Authorization when a key exists
-HEADERS = {"Content-Type": "application/json"}
-if API_KEY:
-    HEADERS["Authorization"] = f"Bearer {API_KEY}"
 
 SYSTEM_PROMPT = (
     "أنت مساعد ذكي مخصص لتحليل نصوص التفريغ الصوتي المكتوبة باللغة العربية. "
@@ -57,7 +41,7 @@ def analyze_transcript(path: Path) -> str:
     )
 
     payload = {
-        "model": CHAT_MODEL,
+            "model": config.TRANSCRIPT_CHAT_MODEL,
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": user_msg},
@@ -67,11 +51,15 @@ def analyze_transcript(path: Path) -> str:
     }
 
     # Ensure API key is configured
-    if not API_KEY:
+    apikey = config.OPENAI_API_KEY
+    if not apikey:
         return "مفتاح OpenAI غير معرف. ضع OPENAI_API_KEY في ملف .env أو كمتغير بيئة."
 
+    headers = {"Content-Type": "application/json"}
+    headers["Authorization"] = f"Bearer {apikey}"
+
     try:
-        r = requests.post(OPENAI_CHAT_URL, headers=HEADERS, json=payload, timeout=60)
+        r = requests.post(OPENAI_CHAT_URL, headers=headers, json=payload, timeout=60)
         if r.status_code == 200:
             j = r.json()
             return j["choices"][0]["message"]["content"].strip()
@@ -92,7 +80,7 @@ def ask_question(path: Path, question: str) -> str:
         "هذا نص التفريغ الكامل:\n\n" + text + "\n\nالسؤال: " + question
     )
     payload = {
-        "model": CHAT_MODEL,
+            "model": config.TRANSCRIPT_CHAT_MODEL,
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": user_msg},
@@ -101,11 +89,15 @@ def ask_question(path: Path, question: str) -> str:
         "temperature": 0.2,
     }
     # Ensure API key is configured
-    if not API_KEY:
+    apikey = config.OPENAI_API_KEY
+    if not apikey:
         return "مفتاح OpenAI غير معرف. ضع OPENAI_API_KEY في ملف .env أو كمتغير بيئة."
 
+    headers = {"Content-Type": "application/json"}
+    headers["Authorization"] = f"Bearer {apikey}"
+
     try:
-        r = requests.post(OPENAI_CHAT_URL, headers=HEADERS, json=payload, timeout=60)
+        r = requests.post(OPENAI_CHAT_URL, headers=headers, json=payload, timeout=60)
         if r.status_code == 200:
             j = r.json()
             return j["choices"][0]["message"]["content"].strip()

@@ -8,6 +8,7 @@ import signal
 from pathlib import Path
 import threading
 from app import ai_client
+from app import config
 
 TRANSCRIPT_PATH = Path(os.environ.get("TRANSCRIPT_FILE", str(Path(__file__).resolve().parent.parent / "transcripts" / "transcript.txt")))
 SCRIPT_PATH = Path(__file__).resolve().parent.parent / "meeting_transcribe.py"
@@ -193,9 +194,18 @@ class MainWindow(Gtk.Window):
         btn_analyze.set_always_show_image(True)
         btn_analyze.connect("clicked", self.on_analyze)
         toolbar.pack_start(btn_analyze, False, False, 0)
+
+        # API key button
+        btn_key = Gtk.Button(label="مفتاح")
+        btn_key.set_tooltip_text("أدخل مفتاح OpenAI")
+        btn_key.set_image(Gtk.Image.new_from_icon_name("dialog-password", Gtk.IconSize.BUTTON))
+        btn_key.set_always_show_image(True)
+        btn_key.connect("clicked", self.on_set_api_key)
+        toolbar.pack_start(btn_key, False, False, 0)
+
         # Disable analyze if OpenAI API key is not configured
         try:
-            if not ai_client.API_KEY:
+            if not config.OPENAI_API_KEY:
                 btn_analyze.set_sensitive(False)
                 btn_analyze.set_tooltip_text("مفتاح OpenAI غير معرف. ضع OPENAI_API_KEY في .env أو كمتغير بيئة.")
         except Exception:
@@ -271,20 +281,20 @@ class MainWindow(Gtk.Window):
         self.entry = Gtk.Entry()
         self.entry.set_placeholder_text("اكتب سؤالك هنا ثم اضغط إرسال…")
         self.entry.connect("activate", self.on_send_question)  # Enter key
-        btn_send = Gtk.Button(label="إرسال")
+        self.btn_send = Gtk.Button(label="إرسال")
         btn_send.set_image(Gtk.Image.new_from_icon_name("mail-send", Gtk.IconSize.BUTTON))
         btn_send.set_always_show_image(True)
-        btn_send.connect("clicked", self.on_send_question)
+        self.btn_send.connect("clicked", self.on_send_question)
         # Disable chat input if OpenAI API key is missing
         try:
-            if not ai_client.API_KEY:
+            if not config.OPENAI_API_KEY:
                 self.entry.set_sensitive(False)
-                btn_send.set_sensitive(False)
+                self.btn_send.set_sensitive(False)
                 self.entry.set_placeholder_text("المحادثة تتطلب مفتاح OpenAI في .env")
         except Exception:
             pass
         entry_box.pack_start(self.entry, True, True, 0)
-        entry_box.pack_start(btn_send, False, False, 0)
+        entry_box.pack_start(self.btn_send, False, False, 0)
         right_box.pack_start(entry_box, False, False, 0)
 
         # ── Status bar ──
@@ -355,6 +365,40 @@ class MainWindow(Gtk.Window):
             pass
         self.transcript_buffer.set_text("")
         self.status_label.set_text("تم مسح النص.")
+
+    def on_set_api_key(self, _):
+        dialog = Gtk.Dialog(title="أدخل مفتاح OpenAI", transient_for=self, flags=0)
+        dialog.add_button(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL)
+        dialog.add_button(Gtk.STOCK_OK, Gtk.ResponseType.OK)
+        dialog.set_default_size(400, 100)
+        box = dialog.get_content_area()
+        entry = Gtk.Entry()
+        entry.set_placeholder_text("ضع مفتاح OpenAI هنا...")
+        entry.set_visibility(False)
+        box.pack_start(entry, True, True, 10)
+        dialog.show_all()
+        resp = dialog.run()
+        if resp == Gtk.ResponseType.OK:
+            val = entry.get_text().strip()
+            try:
+                from app import config
+                config.set_api_key(val)
+                # enable analyze and chat inputs
+                try:
+                    # find analyze button by name not stored; simpler: set sensitives directly
+                    self.btn_transcribe.set_sensitive(True)
+                except Exception:
+                    pass
+                try:
+                    self.entry.set_sensitive(True)
+                    self.btn_send.set_sensitive(True)
+                    self.btn_send.set_sensitive(True)
+                except Exception:
+                    pass
+                self.status_label.set_text("مفتاح OpenAI تم حفظه.")
+            except Exception:
+                self.status_label.set_text("فشل حفظ المفتاح.")
+        dialog.destroy()
 
     def _check_transcript_update(self):
         try:
